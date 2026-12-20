@@ -1,4 +1,4 @@
-/* Armwrestling Sim v1.0 — Salón de la Fama, ranking ELO, historial de ediciones, cinturón vigente y bajas médicas activas. */
+/* Armwrestling Sim v1.2 — Salón de la Fama, vitrina permanente de récords absolutos, historial de ediciones y cinturón vigente. */
 (function (root, factory) {
   if (typeof module === 'object' && module.exports) module.exports = factory(root);
   else root.AHof = factory(root);
@@ -6,6 +6,102 @@
   'use strict';
 
   const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+
+  function emptyRecords() {
+    return {
+      maxForce: null,        // { kg, by, vs, arm, ts }
+      fastestFlashPin: null, // { sec, by, vs, arm, ts }
+      longestStrap: null,    // { sec, rounds, a, b, arm, ts }
+      maxStreak: null,       // { streak, by, ts }
+      maxBeltDefenses: null  // { defenses, by, arm, ts }
+    };
+  }
+
+  function updateRecords(records, ctx) {
+    const rec = Object.assign(emptyRecords(), records || {});
+    if (!ctx) return rec;
+    const now = Date.now();
+
+    if (ctx.res) {
+      const s = ctx.res.summary;
+      const nA = ctx.res.fighters[0].name, nB = ctx.res.fighters[1].name;
+      const arm = s.arm === 'I' ? 'I' : 'D';
+
+      // 1. Mayor pico de fuerza
+      [0, 1].forEach((i) => {
+        const kg = s.medical[i].peakForceKg;
+        if (kg > 0 && (!rec.maxForce || kg > rec.maxForce.kg)) {
+          rec.maxForce = { kg, by: i === 0 ? nA : nB, vs: i === 0 ? nB : nA, arm, ts: now };
+        }
+      });
+
+      // 2. Flash Pin más rápido
+      if (s.fastestFlashPin && (!rec.fastestFlashPin || s.fastestFlashPin.sec < rec.fastestFlashPin.sec)) {
+        rec.fastestFlashPin = {
+          sec: s.fastestFlashPin.sec,
+          by: s.fastestFlashPin.byName,
+          vs: s.fastestFlashPin.vsName,
+          arm, ts: now
+        };
+      }
+
+      // 3. Combate más largo en Strap
+      if (s.strapCount > 0 && (!rec.longestStrap || s.durationSec > rec.longestStrap.sec)) {
+        rec.longestStrap = { sec: s.durationSec, rounds: s.totalRounds, a: nA, b: nB, arm, ts: now };
+      }
+    }
+
+    // 4. Mayor racha de victorias
+    if (ctx.profiles) {
+      ctx.profiles.forEach((p) => {
+        const st = p && p.career ? Math.max(p.career.streak || 0, p.career.bestStreak || 0) : 0;
+        if (st > 0 && (!rec.maxStreak || st > rec.maxStreak.streak)) {
+          rec.maxStreak = { streak: st, by: p.name, ts: now };
+        }
+      });
+    }
+
+    // 5. Campeón con más defensas del cinturón
+    if (ctx.belt && ctx.belt.holder && (ctx.belt.defenses || 0) > 0) {
+      if (!rec.maxBeltDefenses || ctx.belt.defenses > rec.maxBeltDefenses.defenses) {
+        rec.maxBeltDefenses = { defenses: ctx.belt.defenses, by: ctx.belt.holder, arm: ctx.belt.arm || 'D', ts: now };
+      }
+    }
+
+    return rec;
+  }
+
+  function renderRecordsHTML(records) {
+    const r = Object.assign(emptyRecords(), records || {});
+    const armTag = (a) => (a === 'I' ? 'Izq.' : 'Der.');
+    const fmt1 = (n) => Number(n).toLocaleString('es-ES', { minimumFractionDigits: 1, maximumFractionDigits: 1 });
+    const card = (ico, title, val, sub) => `<div class="rec-card">
+      <div class="rec-ico">${ico}</div>
+      <div>
+        <div class="rec-title">${title}</div>
+        <div class="rec-val">${val}</div>
+        <div class="rec-sub">${sub}</div>
+      </div>
+    </div>`;
+
+    return `<div class="records-grid">
+      ${card('💪', 'Mayor pico de fuerza',
+        r.maxForce ? `${fmt1(r.maxForce.kg)} kg` : '—',
+        r.maxForce ? `<button type="button" class="link-fighter" data-profile-name="${esc(r.maxForce.by)}">${esc(r.maxForce.by)}</button> vs ${esc(r.maxForce.vs)} (${armTag(r.maxForce.arm)})` : 'Sin registros aún')}
+      ${card('⚡', 'Flash Pin más rápido',
+        r.fastestFlashPin ? `${fmt1(r.fastestFlashPin.sec)} s` : '—',
+        r.fastestFlashPin ? `<button type="button" class="link-fighter" data-profile-name="${esc(r.fastestFlashPin.by)}">${esc(r.fastestFlashPin.by)}</button> vs ${esc(r.fastestFlashPin.vs)} (${armTag(r.fastestFlashPin.arm)})` : 'Sin Flash Pin aún')}
+      ${card('🪢', 'Combate más largo en Strap',
+        r.longestStrap ? `${fmt1(r.longestStrap.sec)} s (${r.longestStrap.rounds} r.)` : '—',
+        r.longestStrap ? `${esc(r.longestStrap.a)} vs ${esc(r.longestStrap.b)} (${armTag(r.longestStrap.arm)})` : 'Sin Strap Match aún')}
+      ${card('🔥', 'Mayor racha de victorias',
+        r.maxStreak ? `${r.maxStreak.streak} seguidas` : '—',
+        r.maxStreak ? `<button type="button" class="link-fighter" data-profile-name="${esc(r.maxStreak.by)}">${esc(r.maxStreak.by)}</button>` : 'Sin racha aún')}
+      ${card('🏆', 'Más defensas del cinturón',
+        r.maxBeltDefenses ? `${r.maxBeltDefenses.defenses} defensas` : '—',
+        r.maxBeltDefenses ? `<button type="button" class="link-fighter" data-profile-name="${esc(r.maxBeltDefenses.by)}">${esc(r.maxBeltDefenses.by)}</button> (${armTag(r.maxBeltDefenses.arm)})` : 'Sin defensas aún')}
+    </div>`;
+  }
 
   function matchStats(res) {
     const s = res.summary;
@@ -31,8 +127,6 @@
     hof.history = Array.isArray(hof.history) ? hof.history : [];
     hof.players = hof.players && typeof hof.players === 'object' ? hof.players : {};
     hof.challenges = Array.isArray(hof.challenges) ? hof.challenges : [];
-
-    // Evitar duplicados por mismo ID de torneo
     if (hof.history.some((h) => h.id === t.id)) return hof;
 
     const champName = t.names[t.champion] || 'Campeón';
@@ -40,15 +134,9 @@
     const thirdName = t.third ? (t.names[t.third] || '') : '';
 
     hof.history.unshift({
-      id: t.id,
-      ts: Date.now(),
-      edition: t.edition || 'Edición',
-      format: t.format,
-      arm: t.arm,
-      participants: t.participantIds.length,
-      champion: champName,
-      runnerUp: runnerName,
-      third: thirdName,
+      id: t.id, ts: Date.now(), edition: t.edition || 'Edición',
+      format: t.format, arm: t.arm, participants: t.participantIds.length,
+      champion: champName, runnerUp: runnerName, third: thirdName,
       hadReset: !!(t.gfReset && t.gfReset.active && t.gfReset.done)
     });
     hof.history = hof.history.slice(0, 50);
@@ -70,13 +158,8 @@
     hof.challenges = Array.isArray(hof.challenges) ? hof.challenges : [];
     hof.players = hof.players && typeof hof.players === 'object' ? hof.players : {};
     hof.challenges.unshift({
-      ts: Date.now(),
-      challenger: champName,
-      defender: albaName,
-      winner: winnerName,
-      arm,
-      scores: scores ? scores.slice() : [3, 0],
-      method
+      ts: Date.now(), challenger: champName, defender: albaName, winner: winnerName,
+      arm, scores: scores ? scores.slice() : [3, 0], method
     });
     hof.challenges = hof.challenges.slice(0, 40);
     const k = root.AElo ? root.AElo.normName(winnerName) : winnerName.toLowerCase();
@@ -90,23 +173,15 @@
     const norm = (s) => (root.AElo ? root.AElo.normName(s) : String(s || '').toLowerCase());
     if (prev && norm(prev.holder) === norm(winnerName)) {
       return {
-        holder: winnerName,
-        defenses: (prev.defenses || 0) + 1,
-        arm,
-        sinceTs: prev.sinceTs || Date.now(),
-        lastDefenseTs: Date.now(),
-        lastVictim: loserName,
-        lastContext: contextLabel || 'Defensa del cinturón'
+        holder: winnerName, defenses: (prev.defenses || 0) + 1, arm,
+        sinceTs: prev.sinceTs || Date.now(), lastDefenseTs: Date.now(),
+        lastVictim: loserName, lastContext: contextLabel || 'Defensa del cinturón'
       };
     }
     return {
-      holder: winnerName,
-      defenses: 0,
-      arm,
-      sinceTs: Date.now(),
-      lastDefenseTs: Date.now(),
-      lastVictim: loserName,
-      lastContext: contextLabel || 'Nuevo campeón'
+      holder: winnerName, defenses: 0, arm,
+      sinceTs: Date.now(), lastDefenseTs: Date.now(),
+      lastVictim: loserName, lastContext: contextLabel || 'Nuevo campeón'
     };
   }
 
@@ -157,5 +232,8 @@
     </div>`;
   }
 
-  return { matchStats, recordTournament, recordAlbaChallenge, updateBelt, updateH2H, getH2H, renderBeltCard };
+  return {
+    emptyRecords, updateRecords, renderRecordsHTML,
+    matchStats, recordTournament, recordAlbaChallenge, updateBelt, updateH2H, getH2H, renderBeltCard
+  };
 });

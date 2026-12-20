@@ -1,6 +1,4 @@
-/* Armwrestling Sim v1.0 — Motor biomecánico, técnicas de pulsos y telemetría médica.
-   Estilos: Toproll (palanca y pronación), Hook (agarre interior y bíceps), Press (hombro y tríceps).
-   Reglas oficiales: correa (strap match), faltas de codo (2.ª falta = pérdida de ronda), formatos Bo1/Bo3/Bo5, brazo derecho e izquierdo. */
+/* Armwrestling Sim v1.2 — Motor biomecánico, técnicas de pulsos, Supermatch Bo5/Bo7, categorías WAF, simulación en lote (100x) y telemetría paso a paso. */
 (function (root, factory) {
   if (typeof module === 'object' && module.exports) module.exports = factory();
   else root.ASim = factory();
@@ -17,6 +15,16 @@
     exp: [0, 5],
     skin: [0, 5]
   };
+
+  const WAF_DIVISIONS = [
+    { id: 'all', label: 'Todas / Open', min: 0, max: Infinity },
+    { id: '70', label: '≤70 kg (WAF)', min: 0, max: 70 },
+    { id: '80', label: '≤80 kg (WAF)', min: 70.0001, max: 80 },
+    { id: '90', label: '≤90 kg (WAF)', min: 80.0001, max: 90 },
+    { id: '100', label: '≤100 kg (WAF)', min: 90.0001, max: 100 },
+    { id: '110', label: '≤110 kg (WAF)', min: 100.0001, max: 110 },
+    { id: '110+', label: '+110 kg (WAF)', min: 110.0001, max: Infinity }
+  ];
 
   const STYLES = {
     toproll: { id: 'toproll', label: 'Toproll', icon: '🌀', short: 'Palanca y pronación' },
@@ -38,7 +46,27 @@
     };
   }
 
-  // Antropometría automática de pulsos a partir de sexo, edad, altura, peso y grasa corporal
+  function weightDivisionId(w) {
+    const kg = Number(w) || 0;
+    if (kg <= 70) return '70';
+    if (kg <= 80) return '80';
+    if (kg <= 90) return '90';
+    if (kg <= 100) return '100';
+    if (kg <= 110) return '110';
+    return '110+';
+  }
+
+  function weightClass(w) {
+    const id = weightDivisionId(w);
+    const found = WAF_DIVISIONS.find((d) => d.id === id);
+    return found ? found.label : '+110 kg (WAF)';
+  }
+
+  function matchesDivision(weight, divId) {
+    if (!divId || divId === 'all') return true;
+    return weightDivisionId(weight) === divId;
+  }
+
   function estimateAnthro(raw) {
     const sex = raw.sex === 'F' ? 'F' : 'M';
     const h = clamp(Number(raw.height) || 178, LIMITS.height[0], LIMITS.height[1]);
@@ -52,28 +80,13 @@
     const sexF = sex === 'F' ? 0.87 : 1.0;
     const ageTendonBonus = age >= 28 && age <= 45 ? 1.04 : age > 45 ? Math.max(0.92, 1.04 - (age - 45) * 0.005) : 0.97 + (age - 18) * 0.007;
 
-    // Antebrazo (cm): muy ligado a masa magra y fuerza de agarre
     const forearmCm = round1(clamp((18.5 + Math.pow(leanKg, 0.48) * 1.62 + (grip - 5) * 0.35) * sexF, 22, 48));
-    // Bíceps (cm)
     const bicepCm = round1(clamp((20.0 + Math.pow(leanKg, 0.51) * 1.98 + (tendon - 5) * 0.32 + (bf - 16) * 0.09) * sexF, 24, 56));
-    // Muñeca (cm): estructura ósea (altura + peso)
     const wristCm = round1(clamp((11.2 + (h - 150) * 0.045 + Math.pow(w, 0.34) * 1.25) * (sex === 'F' ? 0.91 : 1.0), 13.5, 25));
-    // Palanca / longitud de antebrazo (codo a nudillos, cm)
     const leverCm = round1(clamp(h * 0.162 + (sex === 'F' ? -0.6 : 0.4), 21.5, 38));
-    // Tamaño de mano (cm)
     const handCm = round1(clamp(h * 0.106 + (wristCm - 17) * 0.18 + (sex === 'F' ? -0.5 : 0.2), 15.0, 25.5));
 
     return { forearmCm, bicepCm, wristCm, leverCm, handCm, leanKg: round1(leanKg), ageTendonBonus: round1(ageTendonBonus) };
-  }
-
-  function weightClass(w) {
-    if (w <= 65) return 'Peso Pluma (≤65 kg)';
-    if (w <= 75) return 'Peso Ligero (≤75 kg)';
-    if (w <= 85) return 'Peso Wélter (≤85 kg)';
-    if (w <= 95) return 'Peso Medio (≤95 kg)';
-    if (w <= 105) return 'Peso Semipesado (≤105 kg)';
-    if (w <= 115) return 'Peso Pesado (≤115 kg)';
-    return 'Superpesado (+115 kg)';
   }
 
   function normalize(raw) {
@@ -98,8 +111,8 @@
     d.leverCm = anthro.leverCm;
     d.handCm = anthro.handCm;
     d.weightClass = weightClass(d.weight);
+    d.divisionId = weightDivisionId(d.weight);
 
-    // Puntuaciones biomecánicas derivadas (0–100 aprox.)
     const sexPower = d.sex === 'F' ? 0.78 : 1.0;
     const ageFactor = d.age <= 34 ? 1.0 : Math.max(0.84, 1 - (d.age - 34) * 0.0055);
     const baseMass = Math.pow(anthro.leanKg / 68, 0.72) * sexPower * ageFactor;
@@ -110,7 +123,6 @@
     d.backPressure = round1(clamp((42 + anthro.bicepCm * 1.18 + d.tendon * 3.4) * baseMass * expMult, 25, 135));
     d.sidePressure = round1(clamp((38 + anthro.bicepCm * 0.95 + d.tendon * 3.0 + (d.weight / 100) * 14) * baseMass * expMult, 25, 135));
 
-    // Afinidad natural por estilo
     d.styleAffinity = {
       toproll: round1(d.pronation * 0.55 + d.backPressure * 0.35 + (anthro.leverCm - 27) * 2.5),
       hook: round1(d.cupping * 0.52 + d.backPressure * 0.33 + d.sidePressure * 0.25),
@@ -123,7 +135,6 @@
   }
 
   function armFactor(f, arm) {
-    // Brazo no dominante tiene ~8% menos pico de fuerza salvo experiencia alta
     if (f.dom === arm) return 1.0;
     return 0.91 + f.exp * 0.01;
   }
@@ -152,7 +163,6 @@
     return Object.keys(scores).sort((a, b) => scores[b] - scores[a])[0];
   }
 
-  // Ventaja táctica piedra-papel-tijera en pulsos
   function styleBonus(sA, sB) {
     if (sA === sB) return 0;
     if ((sA === 'toproll' && sB === 'hook') || (sA === 'hook' && sB === 'press') || (sA === 'press' && sB === 'toproll')) return 0.075;
@@ -162,17 +172,26 @@
   function simulateMatch(rawA, rawB, opts) {
     opts = opts || {};
     const arm = opts.arm === 'I' ? 'I' : 'D';
-    const bestOf = opts.bestOf === 1 ? 1 : opts.bestOf === 5 ? 5 : 3;
+    const bestOf = opts.bestOf === 1 ? 1 : opts.bestOf === 5 ? 5 : opts.bestOf === 7 ? 7 : 3;
+    const isSupermatch = bestOf >= 5;
     const pinsToWin = Math.ceil(bestOf / 2);
     const rng = makeRng(opts.seed);
 
     const fighters = [normalize(rawA), normalize(rawB)];
     const initState = [opts.stateA || {}, opts.stateB || {}];
 
-    const stamina = [
-      clamp(1.0 - (Number(initState[0].fatigue) || 0) * 0.004, 0.55, 1.0),
-      clamp(1.0 - (Number(initState[1].fatigue) || 0) * 0.004, 0.55, 1.0)
+    // Daño actual y fatiga inicial penalizan ligeramente la resistencia
+    const dmgPen = [
+      clamp((Number(initState[0].damage) || 0) * 0.0028, 0, 0.22),
+      clamp((Number(initState[1].damage) || 0) * 0.0028, 0, 0.22)
     ];
+
+    const stamina = [
+      clamp(1.0 - (Number(initState[0].fatigue) || 0) * 0.004 - dmgPen[0], 0.50, 1.0),
+      clamp(1.0 - (Number(initState[1].fatigue) || 0) * 0.004 - dmgPen[1], 0.50, 1.0)
+    ];
+    // En Supermatch (Bo5/Bo7), la fatiga acumulada de agarre/antebrazo se arrastra entre rondas
+    const gripFatigue = [0, 0];
 
     const med = [
       { bicepTendon: 0, elbowStrain: 0, wristPronator: 0, humerusRisk: 0, fouls: 0, foulRoundsLost: 0, peakForceKg: 0 },
@@ -184,6 +203,8 @@
     const events = [];
     let strapCount = 0;
     let totalFouls = 0;
+    let flashPinCount = 0;
+    let fastestFlashPin = null;
     let matchStopReason = null;
     let winner = null;
     let method = 'Pin';
@@ -198,9 +219,10 @@
 
       let strapped = false;
       const roundFouls = [0, 0];
-      let angle = 0; // -90 = Pin A (Rojo gana), +90 = Pin B (Azul gana)
+      let angle = 0;
       let roundWinner = null;
       let roundMethod = 'Pin';
+      let isFlashPin = false;
       const steps = [];
       let peakTension = 0;
       let stepIdx = 0;
@@ -213,16 +235,18 @@
         text: `Ronda ${roundNum}: ¡Codos en la almohadilla! ${fighters[0].name} (${STYLES[styles[0]].icon} ${STYLES[styles[0]].label}) vs ${fighters[1].name} (${STYLES[styles[1]].icon} ${STYLES[styles[1]].label}). Ready… Go!`
       });
 
+      const gripMult = [1 - gripFatigue[0] * 0.22, 1 - gripFatigue[1] * 0.22];
       const powerBase = [
-        fighters[0].overallPower * armFactor(fighters[0], arm) * (1 + styleBonus(styles[0], styles[1])),
-        fighters[1].overallPower * armFactor(fighters[1], arm) * (1 + styleBonus(styles[1], styles[0]))
+        fighters[0].overallPower * armFactor(fighters[0], arm) * (1 + styleBonus(styles[0], styles[1])) * gripMult[0],
+        fighters[1].overallPower * armFactor(fighters[1], arm) * (1 + styleBonus(styles[1], styles[0])) * gripMult[1]
       ];
 
-      // Simulación paso a paso del pulso (hasta 18 fases por ronda)
+      const boScale = bestOf === 7 ? 0.42 : bestOf === 5 ? 0.52 : bestOf === 3 ? 0.68 : 0.95;
+
       for (let tick = 0; tick < 18 && roundWinner === null; tick++) {
         stepIdx++;
-        const eff0 = powerBase[0] * (0.48 + 0.52 * stamina[0]) * (0.88 + rng() * 0.24) * (strapped ? 1.05 : 1.0);
-        const eff1 = powerBase[1] * (0.48 + 0.52 * stamina[1]) * (0.88 + rng() * 0.24) * (strapped ? 1.05 : 1.0);
+        const eff0 = powerBase[0] * (0.48 + 0.52 * stamina[0]) * (0.86 + rng() * 0.28) * (strapped ? 1.06 : 1.0);
+        const eff1 = powerBase[1] * (0.48 + 0.52 * stamina[1]) * (0.86 + rng() * 0.28) * (strapped ? 1.06 : 1.0);
 
         const totalEff = eff0 + eff1;
         const tension = clamp((Math.min(eff0, eff1) / Math.max(1, Math.max(eff0, eff1))) * 100, 25, 100);
@@ -233,17 +257,17 @@
         if (forceKg0 > med[0].peakForceKg) med[0].peakForceKg = forceKg0;
         if (forceKg1 > med[1].peakForceKg) med[1].peakForceKg = forceKg1;
 
-        // Desplazamiento angular (- hacia Pin Rojo / gana A, + hacia Pin Azul / gana B)
         const diffRatio = (eff1 - eff0) / Math.max(20, totalEff);
-        const delta = diffRatio * 88 + (rng() - 0.5) * 14;
+        const burst = tick === 0 && Math.abs(diffRatio) > 0.14 ? 1.55 : 1.0;
+        const delta = diffRatio * 96 * burst + (rng() - 0.5) * 16;
         angle = clamp(angle + delta, -90, 90);
 
-        // Desgaste de resistencia y acumulación médica por fase
-        const drainBase = 0.032 + (tension / 100) * 0.038;
+        const drainBase = (0.032 + (tension / 100) * 0.038) * (isSupermatch ? 1.08 : 1.0);
         stamina[0] = clamp(stamina[0] - drainBase * (angle > 20 ? 1.25 : 0.92), 0.12, 1.0);
         stamina[1] = clamp(stamina[1] - drainBase * (angle < -20 ? 1.25 : 0.92), 0.12, 1.0);
+        gripFatigue[0] = clamp(gripFatigue[0] + (isSupermatch ? 0.018 : 0.008), 0, 0.75);
+        gripFatigue[1] = clamp(gripFatigue[1] + (isSupermatch ? 0.018 : 0.008), 0, 0.75);
 
-        const boScale = bestOf === 5 ? 0.52 : bestOf === 3 ? 0.68 : 0.95;
         for (let i = 0; i < 2; i++) {
           const losing = (i === 0 && angle > 28) || (i === 1 && angle < -28);
           const s = styles[i];
@@ -255,7 +279,7 @@
           med[i].humerusRisk = clamp(med[i].humerusRisk + (armBreak ? 4.4 : 0.9) * tendRes, 0, 100);
         }
 
-        // Posible Slip → Correa oficial (solo si no están atados todavía)
+        // Posible Slip → Correa oficial
         if (!strapped && !slipTriggered && tick >= 2 && tick <= 8 && tension > 68 && Math.abs(angle) < 48) {
           const slipProb = (styles[0] === 'toproll' || styles[1] === 'toproll') ? 0.22 : 0.11;
           if (rng() < slipProb) {
@@ -265,16 +289,17 @@
             angle = 0;
             steps.push({
               tick: stepIdx, angle: 0, strapped: true, tension: round1(tension),
+              forceKgA: forceKg0, forceKgB: forceKg1,
               stamina: [Math.round(stamina[0] * 100), Math.round(stamina[1] * 100)],
               event: 'strap',
               note: '🪢 ¡SLIP! Se sueltan las manos bajo máxima tensión. El árbitro ata la correa oficial (Strap Match).'
             });
-            events.push({ type: 'strap', round: roundNum, text: `Ronda ${roundNum}: 🪢 ¡Slip! Las manos se separan y se coloca la correa oficial.` });
+            events.push({ type: 'strap', round: roundNum, text: `Ronda ${roundNum}: 🪢 ¡Slip! Se coloca la correa oficial.` });
             continue;
           }
         }
 
-        // Posible Falta de codo (más probable si está sufriendo, usa Press o tiene poca experiencia)
+        // Posible Falta de codo
         const foulCandidate = angle > 36 ? 0 : angle < -36 ? 1 : (rng() < 0.5 ? 0 : 1);
         const fCand = fighters[foulCandidate];
         const foulBase = (styles[foulCandidate] === 'press' ? 0.065 : 0.035) + (Math.abs(angle) > 45 ? 0.045 : 0) - fCand.exp * 0.006;
@@ -288,68 +313,67 @@
             med[foulCandidate].foulRoundsLost++;
             steps.push({
               tick: stepIdx, angle: round1(angle), strapped, tension: round1(tension),
+              forceKgA: forceKg0, forceKgB: forceKg1,
               stamina: [Math.round(stamina[0] * 100), Math.round(stamina[1] * 100)],
               event: 'foul_loss', foulBy: foulCandidate,
               note: `🚫 ¡2.ª falta de codo de ${fCand.name}! El árbitro otorga la ronda a ${fighters[roundWinner].name}.`
             });
-            events.push({
-              type: 'foul_loss', round: roundNum, by: foulCandidate, winner: roundWinner,
-              text: `Ronda ${roundNum}: 🚫 2.ª falta de codo de ${fCand.name}. Ronda perdida por falta.`
-            });
+            events.push({ type: 'foul_loss', round: roundNum, by: foulCandidate, winner: roundWinner, text: `Ronda ${roundNum}: 🚫 2.ª falta de codo de ${fCand.name}. Ronda perdida.` });
             break;
           } else {
             angle = 0;
             steps.push({
               tick: stepIdx, angle: 0, strapped, tension: round1(tension),
+              forceKgA: forceKg0, forceKgB: forceKg1,
               stamina: [Math.round(stamina[0] * 100), Math.round(stamina[1] * 100)],
               event: 'foul_warn', foulBy: foulCandidate,
               note: `⚖️ 1.ª falta de codo de ${fCand.name} (codo levantado). Aviso oficial y reinicio al centro.`
             });
-            events.push({
-              type: 'foul_warn', round: roundNum, by: foulCandidate,
-              text: `Ronda ${roundNum}: ⚖️ Falta de codo de ${fCand.name}. Aviso y reinicio.`
-            });
+            events.push({ type: 'foul_warn', round: roundNum, by: foulCandidate, text: `Ronda ${roundNum}: ⚖️ Falta de codo de ${fCand.name}. Aviso y reinicio.` });
             continue;
           }
         }
 
-        // Comprobar parada médica por riesgo extremo de húmero (muy poco frecuente pero realista)
+        // Parada médica por riesgo extremo de húmero
         const critIdx = med[0].humerusRisk >= 96 ? 0 : med[1].humerusRisk >= 96 ? 1 : -1;
         if (critIdx >= 0 && Math.abs(angle) > 55) {
           roundWinner = 1 - critIdx;
-          roundMethod = 'Parada médica (posición de húmero)';
+          roundMethod = 'Parada médica (TKO)';
           matchStopReason = 'Parada médica';
           steps.push({
             tick: stepIdx, angle: critIdx === 0 ? 90 : -90, strapped, tension: 100,
+            forceKgA: forceKg0, forceKgB: forceKg1,
             stamina: [Math.round(stamina[0] * 100), Math.round(stamina[1] * 100)],
             event: 'medical_stop', by: critIdx,
-            note: `🛑 ¡PARADA MÉDICA! Posición peligrosa de húmero para ${fighters[critIdx].name}. El árbitro detiene el pulso.`
+            note: `🛑 ¡PARADA MÉDICA (TKO)! Posición peligrosa de húmero para ${fighters[critIdx].name}.`
           });
-          events.push({
-            type: 'medical_stop', round: roundNum, by: critIdx, winner: roundWinner,
-            text: `Ronda ${roundNum}: 🛑 Parada médica por riesgo de húmero de ${fighters[critIdx].name}.`
-          });
+          events.push({ type: 'medical_stop', round: roundNum, by: critIdx, winner: roundWinner, text: `Ronda ${roundNum}: 🛑 Parada médica por riesgo de húmero de ${fighters[critIdx].name}.` });
           break;
         }
 
-        // Comprobar Pin (-90° = gana A, +90° = gana B)
+        // Comprobar Pin
         if (angle <= -90 || angle >= 90) {
           roundWinner = angle <= -90 ? 0 : 1;
-          roundMethod = strapped ? 'Pin con correa' : 'Pin limpio';
+          isFlashPin = steps.length <= 2 && !strapped;
+          if (isFlashPin) {
+            flashPinCount++;
+            roundMethod = 'Flash Pin';
+          } else {
+            roundMethod = strapped ? 'Pin con correa' : 'Pin limpio';
+          }
           steps.push({
             tick: stepIdx, angle: roundWinner === 0 ? -90 : 90, strapped, tension: round1(tension),
+            forceKgA: forceKg0, forceKgB: forceKg1,
             stamina: [Math.round(stamina[0] * 100), Math.round(stamina[1] * 100)],
-            event: 'pin', winner: roundWinner,
-            note: `💥 ¡PIN! ${fighters[roundWinner].name} lleva el brazo de ${fighters[1 - roundWinner].name} a la almohadilla (${roundMethod}).`
+            event: 'pin', winner: roundWinner, flashPin: isFlashPin,
+            note: isFlashPin
+              ? `⚡ ¡FLASH PIN! ${fighters[roundWinner].name} fulmina el brazo de ${fighters[1 - roundWinner].name} en el arranque.`
+              : `💥 ¡PIN! ${fighters[roundWinner].name} lleva el brazo de ${fighters[1 - roundWinner].name} a la almohadilla (${roundMethod}).`
           });
-          events.push({
-            type: 'pin', round: roundNum, winner: roundWinner, strapped, method: roundMethod,
-            text: `Ronda ${roundNum}: 💥 ¡PIN de ${fighters[roundWinner].name}! (${roundMethod})`
-          });
+          events.push({ type: 'pin', round: roundNum, winner: roundWinner, strapped, flashPin: isFlashPin, method: roundMethod, text: `Ronda ${roundNum}: ${isFlashPin ? '⚡ ¡FLASH PIN' : '💥 ¡PIN'} de ${fighters[roundWinner].name}! (${roundMethod})` });
           break;
         }
 
-        // Paso normal de forcejeo
         let note = 'Guerra en el centro de la mesa.';
         if (Math.abs(angle) < 15) note = 'Bloqueo total en el centro: máxima tensión en muñecas y pronadores.';
         else if (angle < -55) note = `${fighters[0].name} roza la almohadilla de pin con su ${STYLES[styles[0]].label}.`;
@@ -359,25 +383,29 @@
 
         steps.push({
           tick: stepIdx, angle: round1(angle), strapped, tension: round1(tension),
+          forceKgA: forceKg0, forceKgB: forceKg1,
           stamina: [Math.round(stamina[0] * 100), Math.round(stamina[1] * 100)],
           event: 'pull', note
         });
       }
 
-      // Si pasaron los 18 ticks sin pin (guerra extrema), decide el ángulo final
       if (roundWinner === null) {
         roundWinner = angle <= 0 ? 0 : 1;
         roundMethod = strapped ? 'Pin tras guerra con correa' : 'Pin por agotamiento';
+        const lastS = steps[steps.length - 1] || { forceKgA: 55, forceKgB: 55 };
         steps.push({
           tick: stepIdx + 1, angle: roundWinner === 0 ? -90 : 90, strapped, tension: round1(peakTension),
+          forceKgA: lastS.forceKgA, forceKgB: lastS.forceKgB,
           stamina: [Math.round(stamina[0] * 100), Math.round(stamina[1] * 100)],
           event: 'pin', winner: roundWinner,
           note: `💥 ¡PIN POR AGOTAMIENTO! ${fighters[roundWinner].name} remata una batalla épica.`
         });
-        events.push({
-          type: 'pin', round: roundNum, winner: roundWinner, strapped, method: roundMethod,
-          text: `Ronda ${roundNum}: 💥 ¡PIN por agotamiento de ${fighters[roundWinner].name}!`
-        });
+        events.push({ type: 'pin', round: roundNum, winner: roundWinner, strapped, method: roundMethod, text: `Ronda ${roundNum}: 💥 ¡PIN por agotamiento de ${fighters[roundWinner].name}!` });
+      }
+
+      const durSec = isFlashPin ? round1(0.6 + steps.length * 0.45 + rng() * 0.35) : round1(steps.length * 1.15);
+      if (isFlashPin && (!fastestFlashPin || durSec < fastestFlashPin.sec)) {
+        fastestFlashPin = { sec: durSec, by: roundWinner, byName: fighters[roundWinner].name, vsName: fighters[1 - roundWinner].name };
       }
 
       scores[roundWinner]++;
@@ -385,25 +413,29 @@
         round: roundNum,
         styles,
         strapped,
+        flashPin: isFlashPin,
         fouls: roundFouls.slice(),
         winner: roundWinner,
         method: roundMethod,
         peakTension: round1(peakTension),
-        durationSec: round1(steps.length * 1.15),
+        durationSec: durSec,
         steps,
+        staminaAfter: [Math.round(stamina[0] * 100), Math.round(stamina[1] * 100)],
+        gripFatiguePct: [Math.round(gripFatigue[0] * 100), Math.round(gripFatigue[1] * 100)],
         strainSnap: [
           round1((med[0].bicepTendon + med[0].elbowStrain + med[0].wristPronator + med[0].humerusRisk) / 4),
           round1((med[1].bicepTendon + med[1].elbowStrain + med[1].wristPronator + med[1].humerusRisk) / 4)
         ]
       });
 
-      // Recuperación parcial entre rondas
-      stamina[0] = clamp(stamina[0] + 0.16, 0.25, 0.95);
-      stamina[1] = clamp(stamina[1] + 0.16, 0.25, 0.95);
+      // Recuperación parcial entre rondas (descanso oficial de 45 s en Supermatch)
+      const recov = isSupermatch ? 0.13 : 0.16;
+      stamina[0] = clamp(stamina[0] + recov, 0.22, 0.94);
+      stamina[1] = clamp(stamina[1] + recov, 0.22, 0.94);
 
       if (matchStopReason === 'Parada médica') {
         winner = roundWinner;
-        method = 'Parada médica';
+        method = 'Parada médica (TKO)';
         break;
       }
       if (bestOf >= 3 && (med[0].foulRoundsLost >= 2 || med[1].foulRoundsLost >= 2)) {
@@ -416,16 +448,18 @@
 
     if (winner === null) {
       winner = scores[0] >= scores[1] ? 0 : 1;
-      if (scores[winner] === pinsToWin && scores[1 - winner] === 0 && bestOf >= 3) {
+      const lastR = rounds[rounds.length - 1];
+      if (lastR && lastR.flashPin && scores[1 - winner] === 0) {
+        method = 'Flash Pin';
+      } else if (scores[winner] === pinsToWin && scores[1 - winner] === 0 && bestOf >= 3) {
         method = strapCount > 0 ? 'Barrida limpia (con correa)' : 'Barrida limpia (Pin)';
-      } else if (rounds[rounds.length - 1] && rounds[rounds.length - 1].method.includes('Faltas')) {
+      } else if (lastR && lastR.method.includes('Faltas')) {
         method = 'Victoria por faltas de codo';
       } else {
         method = strapCount > 0 ? 'Pin (con correa)' : 'Pin';
       }
     }
 
-    // Telemetría médica final y cálculo de días de baja realistas
     const medical = [0, 1].map((i) => {
       const m = med[i];
       const bicep = Math.round(m.bicepTendon);
@@ -437,13 +471,10 @@
       const injuries = [];
       if (humerus >= 78) injuries.push({ zone: 'Húmero', level: 'grave', text: 'Sobrecarga espiral de húmero (posición de ruptura)' });
       else if (humerus >= 55) injuries.push({ zone: 'Húmero', level: 'moderada', text: 'Torsión humeral alta bajo presión lateral' });
-
       if (bicep >= 75) injuries.push({ zone: 'Tendón del bíceps', level: 'grave', text: 'Microdesgarro / tendinitis aguda del bíceps distal' });
       else if (bicep >= 50) injuries.push({ zone: 'Tendón del bíceps', level: 'moderada', text: 'Sobrecarga en el tendón del bíceps' });
-
       if (elbow >= 75) injuries.push({ zone: 'Codo', level: 'grave', text: 'Epicondilitis medial aguda (codo de pulsista)' });
       else if (elbow >= 48) injuries.push({ zone: 'Codo', level: 'moderada', text: 'Inflamación articular de codo' });
-
       if (wrist >= 72) injuries.push({ zone: 'Muñeca y pronador', level: 'moderada', text: 'Distensión de pronador redondo y flexores de muñeca' });
 
       let suspensionDays = 0;
@@ -459,17 +490,9 @@
       else if (suspensionDays > 0) status = 'Reposo preventivo';
 
       return {
-        bicepTendon: bicep,
-        elbowStrain: elbow,
-        wristPronator: wrist,
-        humerusRisk: humerus,
-        overallStress: overall,
-        peakForceKg: round1(m.peakForceKg),
-        fouls: m.fouls,
-        staminaEnd: Math.round(stamina[i] * 100),
-        injuries,
-        suspensionDays,
-        status
+        bicepTendon: bicep, elbowStrain: elbow, wristPronator: wrist, humerusRisk: humerus,
+        overallStress: overall, peakForceKg: round1(m.peakForceKg), fouls: m.fouls,
+        staminaEnd: Math.round(stamina[i] * 100), injuries, suspensionDays, status
       };
     });
 
@@ -477,6 +500,7 @@
       arm,
       armLabel: arm === 'I' ? 'Brazo izquierdo' : 'Brazo derecho',
       bestOf,
+      isSupermatch,
       pinsToWin,
       scores: scores.slice(),
       winner,
@@ -486,6 +510,8 @@
       method,
       totalRounds: rounds.length,
       strapCount,
+      flashPinCount,
+      fastestFlashPin,
       totalFouls,
       durationSec: round1(rounds.reduce((acc, r) => acc + r.durationSec, 0)),
       medical
@@ -501,13 +527,54 @@
     };
   }
 
+  // Laboratorio: simula N (100) combates silenciosos sin mutar ningún estado externo
+  function simulateBatch(rawA, rawB, opts) {
+    opts = opts || {};
+    const count = Math.max(1, Math.min(500, Number(opts.count) || 100));
+    const arm = opts.arm === 'I' ? 'I' : 'D';
+    const bestOf = opts.bestOf === 1 ? 1 : opts.bestOf === 5 ? 5 : opts.bestOf === 7 ? 7 : 3;
+    const baseSeed = (Date.now() ^ 0x5f3759df) >>> 0;
+
+    let winsA = 0, winsB = 0;
+    const methods = { flashPin: 0, pin: 0, strap: 0, fouls: 0, medicalStop: 0 };
+    let sumForceA = 0, sumForceB = 0, sumRoundSec = 0, totalRounds = 0;
+
+    for (let i = 0; i < count; i++) {
+      const res = simulateMatch(rawA, rawB, {
+        arm, bestOf, stateA: opts.stateA, stateB: opts.stateB,
+        seed: (baseSeed + Math.imul(i + 1, 2654435761)) >>> 0
+      });
+      const s = res.summary;
+      if (s.winner === 0) winsA++; else winsB++;
+      sumForceA += s.medical[0].peakForceKg;
+      sumForceB += s.medical[1].peakForceKg;
+      sumRoundSec += s.durationSec;
+      totalRounds += s.totalRounds;
+
+      const m = String(s.method || '').toLowerCase();
+      if (m.includes('parada')) methods.medicalStop++;
+      else if (m.includes('falta') || m.includes('descalific')) methods.fouls++;
+      else if (m.includes('correa')) methods.strap++;
+      else if (m.includes('flash')) methods.flashPin++;
+      else methods.pin++;
+    }
+
+    return {
+      count, arm, bestOf,
+      nameA: rawA.name, nameB: rawB.name,
+      winsA, winsB,
+      pctA: round1((winsA / count) * 100),
+      pctB: round1((winsB / count) * 100),
+      methods,
+      avgForceA: round1(sumForceA / count),
+      avgForceB: round1(sumForceB / count),
+      avgRoundSec: round1(sumRoundSec / Math.max(1, totalRounds))
+    };
+  }
+
   return {
-    LIMITS,
-    STYLES,
-    estimateAnthro,
-    weightClass,
-    normalize,
-    winOdds,
-    simulateMatch
+    LIMITS, WAF_DIVISIONS, STYLES,
+    weightDivisionId, weightClass, matchesDivision,
+    estimateAnthro, normalize, winOdds, simulateMatch, simulateBatch
   };
 });

@@ -4,17 +4,17 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#0b0e14">
-  <meta name="description" content="Armwrestling Sim v1.1 — Simulador de pulsos profesionales con doble eliminación oficial, brazo derecho e izquierdo, técnicas reales, parte médico y Salón de la Fama.">
+  <meta name="description" content="Armwrestling Sim v1.2 — Simulador de pulsos profesionales con doble eliminación oficial, brazo derecho e izquierdo, técnicas reales, parte médico y Salón de la Fama.">
   <link rel="manifest" href="manifest.json">
   <link rel="icon" href="icons/icon.svg" type="image/svg+xml">
-  <title>Armwrestling Sim v1.1 · Simulador de pulsos y torneos WAF</title>
-  <link rel="stylesheet" href="styles.css?v=1.1">
+  <title>Armwrestling Sim v1.2 · Simulador de pulsos y torneos WAF</title>
+  <link rel="stylesheet" href="styles.css?v=1.2">
 </head>
 <body>
   <header class="topbar">
     <div class="brand">
       <span class="brand-ico">💪</span>
-      <div><b>ARMWRESTLING</b> <span class="brand-sub">SIM</span> <span class="ver">v1.1</span></div>
+      <div><b>ARMWRESTLING</b> <span class="brand-sub">SIM</span> <span class="ver">v1.2</span></div>
     </div>
     <nav class="tabs" id="tabs-top" aria-label="Secciones">
       <button class="tab" data-view="setup" type="button">Competidores</button>
@@ -49,6 +49,19 @@
               <button id="btn-export-json" class="btn ghost small" type="button">📤 Exportar JSON</button>
               <label class="btn ghost small file-btn">📂 Importar JSON<input id="inp-import-json" type="file" accept=".json,application/json"></label>
             </div>
+          </div>
+          <div class="lib-filter-row">
+            <label style="flex-direction:row; align-items:center; gap:8px;">Categoría WAF:
+              <select id="lib-div-filter" style="width:auto; min-width:170px;">
+                <option value="all" selected>Todas / Open</option>
+                <option value="70">≤70 kg (WAF)</option>
+                <option value="80">≤80 kg (WAF)</option>
+                <option value="90">≤90 kg (WAF)</option>
+                <option value="100">≤100 kg (WAF)</option>
+                <option value="110">≤110 kg (WAF)</option>
+                <option value="110+">+110 kg (WAF)</option>
+              </select>
+            </label>
           </div>
           <div id="lib-list" class="lib-list"></div>
         </div>
@@ -119,15 +132,19 @@
               </label>
               <label>Formato
                 <select id="sel-fight-bo">
-                  <option value="1">1 ronda (eliminatoria rápida)</option>
-                  <option value="3" selected>Al mejor de 3 rondas</option>
-                  <option value="5">Al mejor de 5 (Supermatch)</option>
+                  <option value="1">Al mejor de 1 (torneo rápido)</option>
+                  <option value="3" selected>Al mejor de 3 (oficial estándar)</option>
+                  <option value="5">Supermatch al mejor de 5 (primero a 3)</option>
+                  <option value="7">Supermatch al mejor de 7 (primero a 4)</option>
                 </select>
               </label>
             </div>
             <div class="btn-row" style="margin-top:12px; align-items:center; justify-content:space-between;">
               <label class="chk-inline"><input id="chk-faceoff" type="checkbox" checked> Mostrar Cara a Cara previo</label>
-              <button id="btn-start-fight" class="btn primary" type="button">🔥 Iniciar pulso en mesa</button>
+              <div class="btn-row">
+                <button id="btn-sim-100" class="btn ghost" type="button">📊 Simular 100 combates</button>
+                <button id="btn-start-fight" class="btn primary" type="button">🔥 Iniciar pulso en mesa</button>
+              </div>
             </div>
             <div id="fight-setup-warn" class="warn-box hidden"></div>
           </div>
@@ -174,12 +191,16 @@
           </div>
         </div>
 
+        <div id="sb-rounds-strip" class="rounds-strip hidden"></div>
+        <div id="sm-rest-bar" class="sm-rest-bar hidden"></div>
         <div class="card table-card">
           <div id="table-svg-wrap" class="table-svg-wrap"></div>
+          <div id="live-telemetry-wrap" class="telemetry-wrap"></div>
           <div class="play-controls">
             <button id="btn-play-toggle" class="btn primary" type="button">▶ Reproducir</button>
             <button id="btn-step-next" class="btn ghost" type="button">⏭ Siguiente fase</button>
             <button id="btn-skip-end" class="btn ghost" type="button">⏩ Saltar al resultado</button>
+            <button id="btn-fight-sim-100" class="btn ghost" type="button">📊 Simular 100 combates</button>
             <label class="speed-lbl">Velocidad
               <select id="sel-speed">
                 <option value="520">1×</option>
@@ -216,7 +237,7 @@
           <h2>📈 Estado de carrera y condición física</h2>
           <button id="btn-rest-all" class="btn ghost small" type="button" title="Reduce la fatiga acumulada (no acorta las bajas médicas reales de calendario)">💤 Descansar plantilla (solo fatiga)</button>
         </div>
-        <p class="muted" style="margin-top:0">Las <b>bajas médicas</b> cuentan por días reales de calendario y bloquean la participación en combates y torneos hasta la fecha de alta.</p>
+        <p class="muted" style="margin-top:0">Tanto el <b>daño actual</b> (recuperación exponencial hacia el crónico base) como las <b>bajas médicas</b> se actualizan automáticamente en tiempo real por calendario. El botón «Descansar» reduce la fatiga y sincroniza el reloj de recuperación.</p>
         <div id="career-table-wrap"></div>
       </div>
     </section>
@@ -248,6 +269,17 @@
               <option value="I">💪 Brazo izquierdo</option>
             </select>
           </label>
+          <label>Categoría WAF
+            <select id="t-division">
+              <option value="all" selected>Todas / Open</option>
+                <option value="70">≤70 kg (WAF)</option>
+                <option value="80">≤80 kg (WAF)</option>
+                <option value="90">≤90 kg (WAF)</option>
+                <option value="100">≤100 kg (WAF)</option>
+                <option value="110">≤110 kg (WAF)</option>
+                <option value="110+">+110 kg (WAF)</option>
+            </select>
+          </label>
           <label>Orden del cuadro
             <select id="t-order">
               <option value="random" selected>Aleatorio</option>
@@ -268,6 +300,10 @@
     <!-- ============ 6. SALÓN DE LA FAMA ============ -->
     <section id="view-hof" class="view">
       <div id="hof-belt-host"></div>
+      <div class="card">
+        <h2>🏅 Vitrina de récords absolutos</h2>
+        <div id="hof-records-wrap"></div>
+      </div>
       <div class="hof-grid">
         <div class="card">
           <h2>🏅 Ranking ELO (Libra por Libra)</h2>
@@ -416,19 +452,32 @@
     </div>
   </dialog>
 
-  <script src="db.js?v=1.1"></script>
-  <script src="sim.js?v=1.1"></script>
-  <script src="table.js?v=1.1"></script>
-  <script src="faces.js?v=1.1"></script>
-  <script src="audio.js?v=1.1"></script>
-  <script src="bulk.js?v=1.1"></script>
-  <script src="countdown.js?v=1.1"></script>
-  <script src="elo.js?v=1.1"></script>
-  <script src="career.js?v=1.1"></script>
-  <script src="tourney.js?v=1.1"></script>
-  <script src="hof.js?v=1.1"></script>
-  <script src="profile.js?v=1.1"></script>
-  <script src="broadcast.js?v=1.1"></script>
-  <script src="app.js?v=1.1"></script>
+  <!-- ============ MODAL: SIMULAR 100 COMBATES ============ -->
+  <dialog id="dlg-sim100" class="modal modal-wide">
+    <form method="dialog" class="modal-head">
+      <h3>📊 Laboratorio · Simulación de 100 combates</h3>
+      <button class="btn ghost small" value="cancel">✖</button>
+    </form>
+    <div id="sim100-body" class="modal-body"></div>
+    <div class="modal-foot">
+      <button id="btn-sim100-rerun" class="btn ghost" type="button">🔄 Repetir 100 combates</button>
+      <button id="btn-sim100-close" class="btn primary" type="button">Cerrar</button>
+    </div>
+  </dialog>
+
+  <script src="db.js?v=1.2"></script>
+  <script src="sim.js?v=1.2"></script>
+  <script src="table.js?v=1.2"></script>
+  <script src="faces.js?v=1.2"></script>
+  <script src="audio.js?v=1.2"></script>
+  <script src="bulk.js?v=1.2"></script>
+  <script src="countdown.js?v=1.2"></script>
+  <script src="elo.js?v=1.2"></script>
+  <script src="career.js?v=1.2"></script>
+  <script src="tourney.js?v=1.2"></script>
+  <script src="hof.js?v=1.2"></script>
+  <script src="profile.js?v=1.2"></script>
+  <script src="broadcast.js?v=1.2"></script>
+  <script src="app.js?v=1.2"></script>
 </body>
 </html>

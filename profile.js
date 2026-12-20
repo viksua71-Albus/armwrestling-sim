@@ -1,4 +1,4 @@
-/* Armwrestling Sim v1.0 — Modal de ficha completa al pulsar el nombre de cualquier competidor. */
+/* Armwrestling Sim v1.2 — Ficha oficial del competidor con daño actual en tiempo real y balance Derecho vs Izquierdo. */
 (function (root, factory) {
   if (typeof module === 'object' && module.exports) module.exports = factory(root);
   else root.AProfile = factory(root);
@@ -15,8 +15,10 @@
     const susp = root.ACareer ? root.ACareer.getActiveSuspension(medSusp, name) : null;
     const hofP = (hof && hof.players && hof.players[key]) ? hof.players[key] : { titles: 0, silver: 0, bronze: 0, albaWins: 0 };
     const fNorm = profile && root.ASim ? root.ASim.normalize(profile) : null;
+    const curDmg = profile && root.ACareer ? root.ACareer.currentDamage(profile.career) : 0;
+    const chDmg = profile && profile.career ? (Number(profile.career.chronic) || 0) : 0;
+    const armStats = root.ACareer ? root.ACareer.getArmStats(profile || { name }, fights) : { D: { w: 0, l: 0 }, I: { w: 0, l: 0 } };
 
-    // Rivales H2H
     const rivals = [];
     if (h2h && typeof h2h === 'object') {
       Object.values(h2h).forEach((rec) => {
@@ -28,18 +30,17 @@
     }
     rivals.sort((a, b) => (b.w + b.l) - (a.w + a.l));
 
-    // Últimos combates del historial
     const recent = (fights || []).filter((f) => norm(f.nameA) === key || norm(f.nameB) === key).slice(0, 8);
-
     const styleObj = fNorm && root.ASim.STYLES[fNorm.preferredStyle] ? root.ASim.STYLES[fNorm.preferredStyle] : null;
 
-    return `<div class="prof-modal-wrap">
+    return `<div class="prof-modal-wrap" data-open-profile-name="${esc(name)}">
       <div class="prof-header">
         <div class="prof-av">${root.AFaces ? root.AFaces.avatarSVG(profile || { name }, -1) : ''}</div>
         <div class="prof-title-col">
           <h3>${profile && profile.protected ? '🔒 ' : ''}${esc(name)}</h3>
           <div class="prof-badges">
             <span class="badge gold">ELO ${Math.round(eloEntry.rating)} (pico ${Math.round(eloEntry.peak || eloEntry.rating)})</span>
+            ${fNorm ? `<span class="badge blue">${esc(fNorm.weightClass)}</span>` : ''}
             ${hofP.titles ? `<span class="badge">🥇 ${hofP.titles} títulos</span>` : ''}
             ${hofP.silver ? `<span class="badge">🥈 ${hofP.silver}</span>` : ''}
             ${hofP.bronze ? `<span class="badge">🥉 ${hofP.bronze}</span>` : ''}
@@ -47,6 +48,12 @@
             ${susp ? `<span class="badge danger">🏥 Baja médica: ${susp.daysLeft} d (alta ${root.ACareer.formatDateEs(susp.untilTs)})</span>` : '<span class="badge ok">✅ Apto para competir</span>'}
           </div>
         </div>
+      </div>
+
+      <div class="arm-balance-bar">
+        <div class="stat-pill"><span>💪 Balance Brazo Derecho</span><b>${armStats.D.w} V - ${armStats.D.l} D</b></div>
+        <div class="stat-pill"><span>💪 Balance Brazo Izquierdo</span><b>${armStats.I.w} V - ${armStats.I.l} D</b></div>
+        <div class="stat-pill"><span>🩹 Daño actual (tiempo real)</span><b id="prof-cur-dmg">${curDmg.toFixed(1)}% <span class="muted">(crónico ${chDmg.toFixed(1)}%)</span></b></div>
       </div>
 
       ${fNorm ? `
@@ -58,7 +65,7 @@
           <div class="stat-pill"><span>Palanca</span><b>${fNorm.leverCm} cm</b></div>
           <div class="stat-pill"><span>Mano</span><b>${fNorm.handCm} cm</b></div>
           <div class="stat-pill"><span>Brazo dom.</span><b>${fNorm.dom === 'I' ? 'Izquierdo' : 'Derecho'}</b></div>
-          <div class="stat-pill"><span>Récord</span><b>${profile.career ? `${profile.career.wins || 0}-${profile.career.losses || 0}` : '0-0'}</b></div>
+          <div class="stat-pill"><span>Récord total</span><b>${profile.career ? `${profile.career.wins || 0}-${profile.career.losses || 0}` : '0-0'}</b></div>
         </div>
       ` : '<p class="muted">Este competidor ya no está en la lista activa, pero conserva su historial permanente en el Salón de la Fama.</p>'}
 

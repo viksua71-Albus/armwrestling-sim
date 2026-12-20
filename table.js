@@ -1,4 +1,4 @@
-/* Armwrestling Sim v1.1 — Mesa oficial de pulsos SVG estilo retransmisión (920×400) y mapa anatómico de tensión del brazo. */
+/* Armwrestling Sim v1.2 — Mesa oficial de pulsos SVG estilo retransmisión (920×400) y mapa anatómico de tensión del brazo. */
 (function (root, factory) {
   if (typeof module === 'object' && module.exports) module.exports = factory();
   else root.ATable = factory();
@@ -428,5 +428,84 @@
     </svg>`;
   }
 
-  return { renderTableSVG, renderArmMedicalSVG, renderStrainChartSVG, stressColor };
+
+  // Gráfica en vivo de telemetría del pulso (ángulo -90°..+90°, fuerza instantánea kg Rojo/Azul y marcadores SLIP/STRAP/FALTA/PIN)
+  function renderLiveTelemetrySVG(steps, names, roundNum) {
+    steps = Array.isArray(steps) ? steps : [];
+    const nA = (names && names[0]) || 'Rojo';
+    const nB = (names && names[1]) || 'Azul';
+    const W = 920, H = 178, padL = 52, padR = 52, padT = 32, padB = 26;
+    const iw = W - padL - padR, ih = H - padT - padB;
+    const count = Math.max(steps.length, 1);
+    const maxSlots = Math.max(count, 8);
+    const xOf = (i) => padL + (maxSlots <= 1 ? iw / 2 : (i / (maxSlots - 1)) * iw);
+    const yAng = (a) => padT + ih / 2 - (clamp(Number(a) || 0, -90, 90) / 90) * (ih / 2);
+
+    const maxKg = Math.max(90, ...steps.map((s) => Math.max(Number(s.forceKgA) || 0, Number(s.forceKgB) || 0)));
+    const yKg = (kg) => padT + ih - (clamp(Number(kg) || 0, 0, maxKg) / maxKg) * ih;
+
+    const last = steps[steps.length - 1] || { angle: 0, forceKgA: 0, forceKgB: 0 };
+    const angPts = steps.map((s, i) => `${xOf(i).toFixed(1)},${yAng(s.angle).toFixed(1)}`).join(' ');
+    const fAPts = steps.map((s, i) => `${xOf(i).toFixed(1)},${yKg(s.forceKgA).toFixed(1)}`).join(' ');
+    const fBPts = steps.map((s, i) => `${xOf(i).toFixed(1)},${yKg(s.forceKgB).toFixed(1)}`).join(' ');
+
+    const markers = steps.map((s, i) => {
+      let tag = '', col = '#eab308';
+      if (s.event === 'strap') { tag = 'STRAP'; col = '#facc15'; }
+      else if (s.event === 'foul_warn' || s.event === 'foul_loss') { tag = 'FALTA'; col = '#f97316'; }
+      else if (s.event === 'pin') { tag = s.flashPin ? 'FLASH PIN' : 'PIN'; col = '#22c55e'; }
+      else if (s.event === 'medical_stop') { tag = 'TKO'; col = '#ef4444'; }
+      if (!tag) return '';
+      const x = xOf(i), y = yAng(s.angle);
+      const ly = y < padT + 26 ? y + 18 : y - 12;
+      return `<g class="tel-marker">
+        <line x1="${x.toFixed(1)}" y1="${padT}" x2="${x.toFixed(1)}" y2="${padT + ih}" stroke="${col}" stroke-width="1.2" stroke-dasharray="3 3" opacity="0.65"/>
+        <circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="4.5" fill="${col}" stroke="#090c12" stroke-width="1.5"/>
+        <rect x="${(x - 28).toFixed(1)}" y="${(ly - 10).toFixed(1)}" width="56" height="14" rx="4" fill="#090c12" stroke="${col}" stroke-width="1"/>
+        <text x="${x.toFixed(1)}" y="${ly.toFixed(1)}" fill="${col}" font-size="8.5" font-weight="900" text-anchor="middle">${tag}</text>
+      </g>`;
+    }).join('');
+
+    return `<svg class="telemetry-svg" viewBox="0 0 ${W} ${H}" role="img" aria-label="Telemetría en vivo de la ronda ${roundNum || 1}">
+      <rect x="0" y="0" width="${W}" height="${H}" rx="12" fill="#0a0e16" stroke="#253045"/>
+      <!-- Cabecera -->
+      <text x="16" y="20" fill="#eab308" font-size="11.5" font-weight="900" letter-spacing="0.08em">📡 TELEMETRÍA EN VIVO · RONDA ${roundNum || 1}</text>
+      <text x="370" y="20" fill="#f87171" font-size="11.5" font-weight="800">🔴 ${esc(nA.slice(0, 18))}: ${Number(last.forceKgA || 0).toFixed(1)} kg</text>
+      <text x="610" y="20" fill="#38bdf8" font-size="11.5" font-weight="800">🔵 ${esc(nB.slice(0, 18))}: ${Number(last.forceKgB || 0).toFixed(1)} kg</text>
+      <text x="904" y="20" fill="#e2e8f0" font-size="11" font-weight="700" text-anchor="end">Ángulo: ${Math.round(Number(last.angle) || 0)}°</text>
+
+      <!-- Zonas de ángulo -->
+      <rect x="${padL}" y="${padT}" width="${iw}" height="${ih / 2}" fill="rgba(56,189,248,0.05)"/>
+      <rect x="${padL}" y="${padT + ih / 2}" width="${iw}" height="${ih / 2}" fill="rgba(239,68,68,0.05)"/>
+      <line x1="${padL}" y1="${padT + ih / 2}" x2="${W - padR}" y2="${padT + ih / 2}" stroke="#475569" stroke-dasharray="5 4" stroke-width="1.2"/>
+      <line x1="${padL}" y1="${padT}" x2="${W - padR}" y2="${padT}" stroke="#1e293b"/>
+      <line x1="${padL}" y1="${padT + ih}" x2="${W - padR}" y2="${padT + ih}" stroke="#1e293b"/>
+
+      <!-- Eje izquierdo (Ángulo) y derecho (Fuerza kg) -->
+      <text x="${padL - 8}" y="${padT + 8}" fill="#38bdf8" font-size="9.5" font-weight="800" text-anchor="end">+90°</text>
+      <text x="${padL - 8}" y="${padT + ih / 2 + 3}" fill="#94a3b8" font-size="9.5" font-weight="700" text-anchor="end">0°</text>
+      <text x="${padL - 8}" y="${padT + ih}" fill="#f87171" font-size="9.5" font-weight="800" text-anchor="end">-90°</text>
+
+      <text x="${W - padR + 8}" y="${padT + 8}" fill="#94a3b8" font-size="9.5" font-weight="700">${Math.round(maxKg)} kg</text>
+      <text x="${W - padR + 8}" y="${padT + ih}" fill="#64748b" font-size="9.5" font-weight="700">0 kg</text>
+
+      <!-- Curvas de fuerza (kg) -->
+      ${steps.length > 1 ? `<polyline class="tel-force-a" fill="none" stroke="#ef4444" stroke-width="1.8" stroke-dasharray="4 3" opacity="0.82" points="${fAPts}"/>` : ''}
+      ${steps.length > 1 ? `<polyline class="tel-force-b" fill="none" stroke="#38bdf8" stroke-width="1.8" stroke-dasharray="4 3" opacity="0.82" points="${fBPts}"/>` : ''}
+
+      <!-- Curva principal de ángulo -->
+      ${steps.length > 1 ? `<polyline class="tel-angle-line" fill="none" stroke="#facc15" stroke-width="2.8" stroke-linejoin="round" points="${angPts}"/>` : ''}
+      ${steps.map((s, i) => `<circle class="tel-pt" cx="${xOf(i).toFixed(1)}" cy="${yAng(s.angle).toFixed(1)}" r="2.8" fill="#fef08a"/>`).join('')}
+
+      <!-- Marcadores de eventos clave -->
+      ${markers}
+
+      <!-- Pie leyenda -->
+      <text x="${padL}" y="${H - 8}" fill="#facc15" font-size="10" font-weight="700">━ Ángulo mesa (-90° Rojo / +90° Azul)</text>
+      <text x="${W / 2}" y="${H - 8}" fill="#94a3b8" font-size="10" text-anchor="middle">┄ Fuerza instantánea Rojo / Azul (kg)</text>
+      <text x="${W - padR}" y="${H - 8}" fill="#94a3b8" font-size="10" text-anchor="end">${steps.length} fase(s) registrada(s)</text>
+    </svg>`;
+  }
+
+  return { renderTableSVG, renderArmMedicalSVG, renderStrainChartSVG, renderLiveTelemetrySVG, stressColor };
 });

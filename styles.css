@@ -1,4 +1,4 @@
-/* Armwrestling Sim v1.1 — Tema acero oscuro, carmesí y oro para PC (1440×900, hscroll: 0). */
+/* Armwrestling Sim v1.2 — Tema acero oscuro, carmesí y oro para PC (1440×900, hscroll: 0). */
 :root {
   --bg: #0b0e14;
   --panel: #121722;
@@ -318,3 +318,46 @@ dialog.modal::backdrop { background: rgba(5, 7, 11, 0.78); backdrop-filter: blur
 .h2h-chips { display: flex; flex-wrap: wrap; gap: 6px; }
 .h2h-chip { background: #0d121b; border: 1px solid #334155; padding: 4px 10px; border-radius: 999px; font-size: 12px; }
 .recent-list { list-style: none; padding: 0; margin: 0; display: flex; flex-direction: column; gap: 6px; font-size: 12.5px; }
+
+/* v1.2: WAF filters, PPV rounds strip, Supermatch rest, Live Telemetry, Records Showcase, Sim 100 */
+.lib-filter-row { margin-bottom: 10px; display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.tourney-form-grid { grid-template-columns: 1.1fr 1.25fr 0.9fr 0.95fr 0.95fr auto; }
+
+.rounds-strip {
+  display: flex; align-items: center; justify-content: center; gap: 8px; flex-wrap: wrap;
+  margin-bottom: 12px; padding: 10px 14px; background: var(--panel); border: 1px solid var(--border); border-radius: 12px;
+}
+.r-pill {
+  min-width: 72px; padding: 5px 10px; border-radius: 8px; text-align: center;
+  background: #0d121b; border: 1px solid #334155; font-size: 11.5px; font-weight: 800; color: #94a3b8;
+}
+.r-pill.win-red { background: rgba(239,68,68,0.18); border-color: #ef4444; color: #fecaca; }
+.r-pill.win-blue { background: rgba(56,189,248,0.18); border-color: #38bdf8; color: #bae6fd; }
+.r-pill.current { border-color: #eab308; color: #fde047; box-shadow: 0 0 8px rgba(234,179,8,0.28); }
+
+.sm-rest-bar {
+  text-align: center; padding: 9px 14px; margin-bottom: 12px; border-radius: 10px;
+  background: linear-gradient(90deg, #1e293b, #422006, #1e293b); border: 1px solid #eab308;
+  color: #fde047; font-size: 13px; font-weight: 800;
+}
+
+.telemetry-wrap { max-width: 960px; margin: 12px auto 0; }
+.telemetry-svg { width: 100%; height: auto; display: block; border-radius: 12px; }
+
+.arm-balance-bar { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-bottom: 12px; }
+
+.records-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 10px; }
+.rec-card {
+  display: flex; align-items: flex-start; gap: 10px;
+  background: linear-gradient(135deg, #0f1522, #171e2c); border: 1px solid #334155; border-radius: 12px; padding: 12px;
+}
+.rec-ico { font-size: 24px; line-height: 1; }
+.rec-title { font-size: 11px; font-weight: 800; text-transform: uppercase; letter-spacing: 0.06em; color: var(--muted); }
+.rec-val { font-size: 20px; font-weight: 900; color: #fde047; margin: 2px 0; }
+.rec-sub { font-size: 12px; color: #cbd5e1; }
+
+.sim100-bar-wrap { margin: 12px 0 16px; }
+.sim100-bar-head { display: flex; justify-content: space-between; font-weight: 900; font-size: 15px; margin-bottom: 6px; }
+.sim100-bar { height: 18px; border-radius: 999px; overflow: hidden; background: #0284c7; display: flex; border: 1px solid #334155; }
+.sim100-bar-a { background: linear-gradient(90deg, #dc2626, #ef4444); height: 100%; }
+.sim100-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 8px; margin-top: 10px; }

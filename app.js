@@ -29,7 +29,11 @@
     elo: {},
     h2h: {},
     reigningBelt: null,
+    records: null,
     medSusp: {},
+    libDivFilter: 'all',
+    openProfileName: null,
+    lastSim100Ctx: null,
     countdown: null,
     nextEdition: 1,
     excludedNotice: [],
@@ -74,6 +78,7 @@
       DB.setMeta('elo', state.elo),
       DB.setMeta('h2h', state.h2h),
       DB.setMeta('reigningBelt', state.reigningBelt),
+      DB.setMeta('records', state.records),
       DB.setMeta('medSusp', state.medSusp),
       DB.setMeta('countdown', state.countdown),
       DB.setMeta('nextEdition', state.nextEdition)
@@ -86,7 +91,7 @@
 
   async function loadAll() {
     try {
-      const [profiles, fights, tourney, hof, elo, h2h, belt, medSusp, countdown, nextEd] = await Promise.all([
+      const [profiles, fights, tourney, hof, elo, h2h, belt, records, medSusp, countdown, nextEd] = await Promise.all([
         DB.getAll('profiles'),
         DB.getAll('fights'),
         DB.getMeta('tourney'),
@@ -94,12 +99,14 @@
         DB.getMeta('elo'),
         DB.getMeta('h2h'),
         DB.getMeta('reigningBelt'),
+        DB.getMeta('records'),
         DB.getMeta('medSusp'),
         DB.getMeta('countdown'),
         DB.getMeta('nextEdition')
       ]);
       state.profiles = (profiles || []).map((p) => {
         if (p.protected === undefined && CAR.isProtectedName(p.name)) p.protected = true;
+        CAR.ensureCareer(p);
         return p;
       });
       state.fights = (fights || []).sort((a, b) => (b.ts || 0) - (a.ts || 0));
@@ -108,12 +115,31 @@
       state.elo = elo && typeof elo === 'object' ? elo : {};
       state.h2h = h2h && typeof h2h === 'object' ? h2h : {};
       state.reigningBelt = belt || null;
+      state.records = Object.assign(HOF.emptyRecords(), records || {});
       state.medSusp = medSusp && typeof medSusp === 'object' ? medSusp : {};
       state.countdown = countdown || null;
       state.nextEdition = Number(nextEd) >= 1 ? Number(nextEd) : ((state.hof.history ? state.hof.history.length : 0) + 1);
     } catch (e) {
       console.error('Error cargando IndexedDB:', e);
     }
+  }
+
+
+  async function syncHeal(nowMs) {
+    const t = nowMs != null ? nowMs : Date.now();
+    const changed = CAR.syncRealTimeHeal(state.profiles, t);
+    if (changed.length) {
+      await Promise.all(changed.map((p) => saveProfile(p)));
+    }
+    const dlg = $('#dlg-profile');
+    if (dlg && dlg.open && state.openProfileName) {
+      const p = getProfileByName(state.openProfileName);
+      $('#profile-body').innerHTML = PROF.renderProfileModal({
+        name: state.openProfileName, profile: p,
+        eloMap: state.elo, hof: state.hof, h2h: state.h2h, medSusp: state.medSusp, fights: state.fights
+      });
+    }
+    return changed.length;
   }
 
   // ==================== NAVEGACIÓN ====================
@@ -156,11 +182,16 @@
   }
 
   function renderSetup() {
-    const list = sortedProfiles();
-    $('#lib-count').textContent = String(list.length);
+    CAR.syncRealTimeHeal(state.profiles);
+    const allList = sortedProfiles();
+    const divId = state.libDivFilter || 'all';
+    const list = allList.filter((p) => SIM.matchesDivision(p.weight, divId));
+    $('#lib-count').textContent = divId === 'all' ? String(allList.length) : `${list.length}/${allList.length}`;
     const wrap = $('#lib-list');
     if (!list.length) {
-      wrap.innerHTML = '<div class="empty-state muted">No hay competidores todavía. Crea uno a la derecha o usa <b>📥 Carga masiva</b>.</div>';
+      wrap.innerHTML = allList.length
+        ? '<div class="empty-state muted">No hay competidores en esta categoría de peso WAF.</div>'
+        : '<div class="empty-state muted">No hay competidores todavía. Crea uno a la derecha o usa <b>📥 Carga masiva</b>.</div>';
     } else {
       wrap.innerHTML = list.map((p) => {
         const f = SIM.normalize(p);
@@ -191,15 +222,15 @@
     // Selectores de combate individual
     const selA = $('#sel-corner-a'), selB = $('#sel-corner-b');
     const prevA = selA.value, prevB = selB.value;
-    const optsHtml = list.map((p) => {
+    const optsHtml = allList.map((p) => {
       const susp = CAR.getActiveSuspension(state.medSusp, p.name);
       return `<option value="${esc(p.id)}">${p.protected ? '🔒 ' : ''}${esc(p.name)} (${p.weight} kg)${susp ? ' [BAJA ' + susp.daysLeft + 'd]' : ''}</option>`;
     }).join('');
     selA.innerHTML = optsHtml;
     selB.innerHTML = optsHtml;
-    if (prevA && list.some((p) => p.id === prevA)) selA.value = prevA;
-    if (prevB && prevB !== selA.value && list.some((p) => p.id === prevB)) selB.value = prevB;
-    else if (list.length >= 2) selB.value = (list.find((p) => p.id !== selA.value) || list[1]).id;
+    if (prevA && allList.some((p) => p.id === prevA)) selA.value = prevA;
+    if (prevB && prevB !== selA.value && allList.some((p) => p.id === prevB)) selB.value = prevB;
+    else if (allList.length >= 2) selB.value = (allList.find((p) => p.id !== selA.value) || allList[1]).id;
     updateAnthroPreview();
   }
 
@@ -299,6 +330,7 @@
       state.tourney.albaChallenge = { winnerName, scores: s.scores.slice(), method: s.method, ts: Date.now() };
     }
 
+    state.records = HOF.updateRecords(state.records, { res, profiles: [profA, profB], belt: state.reigningBelt });
     state.lastResult = { res, profA, profB, context: opts.context || 'Pulso oficial' };
     await saveMetaAll();
   }
@@ -307,20 +339,30 @@
   function buildFlatSteps(res) {
     const flat = [];
     const scores = [0, 0];
-    res.rounds.forEach((r) => {
+    res.rounds.forEach((r, rIdx) => {
+      if (rIdx > 0 && res.summary.isSupermatch) {
+        flat.push({
+          kind: 'rest', round: r.round, styles: r.styles, angle: 0, strapped: false, tension: 15,
+          foulBy: -1, pinWinner: -1, scores: scores.slice(), roundTrace: [],
+          text: `⏱ Descanso oficial de 45 s antes de la Ronda ${r.round} — recuperación parcial de agarre y antebrazo (Supermatch Bo${res.summary.bestOf}).`
+        });
+      }
+      const trace = [];
       flat.push({
         kind: 'round_start', round: r.round, styles: r.styles, angle: 0, strapped: false, tension: 35,
-        foulBy: -1, pinWinner: -1, scores: scores.slice(),
+        foulBy: -1, pinWinner: -1, scores: scores.slice(), roundTrace: [],
         text: `Ronda ${r.round}: ${res.fighters[0].name} (${SIM.STYLES[r.styles[0]].icon} ${SIM.STYLES[r.styles[0]].label}) vs ${res.fighters[1].name} (${SIM.STYLES[r.styles[1]].icon} ${SIM.STYLES[r.styles[1]].label}) — ¡Ready… Go!`
       });
       r.steps.forEach((st) => {
         const isEnd = st.event === 'pin' || st.event === 'foul_loss' || st.event === 'medical_stop';
         if (isEnd) scores[r.winner]++;
+        trace.push({ angle: st.angle, forceKgA: st.forceKgA || 0, forceKgB: st.forceKgB || 0, event: st.event, flashPin: !!st.flashPin });
         flat.push({
           kind: st.event, round: r.round, styles: r.styles, angle: st.angle, strapped: st.strapped,
           tension: st.tension, foulBy: st.foulBy != null ? st.foulBy : -1,
           pinWinner: st.event === 'pin' ? r.winner : -1,
           scores: scores.slice(),
+          roundTrace: trace.slice(),
           text: st.note
         });
       });
@@ -418,16 +460,54 @@
       h2h ? `<span class="badge warn">🔥 Revancha (${h2h.winsA}-${h2h.winsB})</span>` : ''
     ].join('');
 
+    // Marcador PPV por rondas (visible en Bo3/Bo5/Bo7)
+    const strip = $('#sb-rounds-strip');
+    if (res.summary.bestOf >= 3) {
+      strip.classList.remove('hidden');
+      const completedCount = cur.scores[0] + cur.scores[1];
+      const pills = [];
+      for (let i = 0; i < res.summary.bestOf; i++) {
+        const rd = res.rounds[i];
+        if (rd && i < completedCount) {
+          const wCls = rd.winner === 0 ? 'win-red' : 'win-blue';
+          const tag = rd.flashPin ? ' ⚡' : rd.strapped ? ' 🪢' : rd.method.includes('Faltas') ? ' ⚖️' : '';
+          pills.push(`<div class="r-pill ${wCls}">R${i + 1} · ${rd.winner === 0 ? 'ROJO' : 'AZUL'}${tag}</div>`);
+        } else if (!am.committed && i + 1 === cur.round) {
+          pills.push(`<div class="r-pill current">R${i + 1} · EN MESA</div>`);
+        } else {
+          pills.push(`<div class="r-pill">R${i + 1}</div>`);
+        }
+      }
+      strip.innerHTML = (res.summary.isSupermatch ? `<span class="badge gold">🔥 SUPERMATCH Bo${res.summary.bestOf}</span>` : '') + pills.join('');
+    } else {
+      strip.classList.add('hidden');
+    }
+
+    // Aviso de descanso entre rondas en Supermatch
+    const restBar = $('#sm-rest-bar');
+    if (cur.kind === 'rest') {
+      restBar.textContent = cur.text;
+      restBar.classList.remove('hidden');
+    } else {
+      restBar.classList.add('hidden');
+    }
+
     $('#table-svg-wrap').innerHTML = TBL.renderTableSVG({
       angle: cur.angle,
       strapped: cur.strapped,
       tension: cur.tension,
       nameA: profA.name,
       nameB: profB.name,
+      fighterA: profA,
+      fighterB: profB,
       arm: res.summary.arm,
       foulBy: cur.foulBy,
       pinWinner: cur.pinWinner
     });
+
+    // Gráfica en vivo de telemetría de la ronda actual
+    const trace = cur.roundTrace || [];
+    $('#live-telemetry-wrap').innerHTML = TBL.renderLiveTelemetrySVG(trace, [profA.name, profB.name], cur.round);
 
     $('#live-call').textContent = am.committed
       ? `🏆 VICTORIA DE ${res.summary.winnerName.toUpperCase()} (${res.summary.scores[0]}-${res.summary.scores[1]} · ${res.summary.method})`
@@ -542,6 +622,7 @@
 
   // ==================== CARRERA ====================
   function renderCareerView() {
+    CAR.syncRealTimeHeal(state.profiles);
     const list = sortedProfiles();
     const wrap = $('#career-table-wrap');
     if (!list.length) {
@@ -549,19 +630,19 @@
       return;
     }
     wrap.innerHTML = `<table class="data-table">
-      <thead><tr><th>Competidor</th><th>ELO</th><th>Estilo</th><th>Récord</th><th>Títulos</th><th>Fatiga</th><th>Estado médico (tiempo real)</th></tr></thead>
+      <thead><tr><th>Competidor</th><th>División WAF</th><th>ELO</th><th>Récord</th><th>Daño actual (tiempo real)</th><th>Fatiga</th><th>Estado médico (tiempo real)</th></tr></thead>
       <tbody>
         ${list.map((p) => {
           const f = SIM.normalize(p);
-          const st = SIM.STYLES[f.preferredStyle];
           const susp = CAR.getActiveSuspension(state.medSusp, p.name);
-          const c = p.career || {};
+          const c = CAR.ensureCareer(p);
+          const dmg = CAR.currentDamage(c);
           return `<tr>
             <td>${p.protected ? '🔒 ' : ''}<button type="button" class="link-fighter" data-profile-name="${esc(p.name)}">${esc(p.name)}</button></td>
+            <td><span class="badge blue">${esc(f.weightClass)}</span></td>
             <td><b>${ELO.getRating(state.elo, p.name)}</b></td>
-            <td>${st.icon} ${st.label}</td>
             <td>${c.wins || 0}-${c.losses || 0} (racha ${c.streak || 0})</td>
-            <td>${c.titles || 0}</td>
+            <td><b>${dmg.toFixed(1)}%</b> <span class="muted">(crón. ${(c.chronic || 0).toFixed(1)}%)</span></td>
             <td>${c.fatigue || 0}%</td>
             <td>${susp ? `<span class="badge danger">🏥 Baja ${susp.daysLeft} d (alta ${CAR.formatDateEs(susp.untilTs)})</span>` : '<span class="badge ok">✅ Apto</span>'}</td>
           </tr>`;
@@ -854,7 +935,9 @@
 
   // ==================== SALÓN DE LA FAMA ====================
   function renderHofView() {
+    CAR.syncRealTimeHeal(state.profiles);
     $('#hof-belt-host').innerHTML = HOF.renderBeltCard(state.reigningBelt);
+    $('#hof-records-wrap').innerHTML = HOF.renderRecordsHTML(state.records);
 
     // 1. Ranking ELO P4P
     const ranked = ELO.topRank(state.elo);
@@ -940,6 +1023,8 @@
   // ==================== MODAL FICHA COMPLETA ====================
   function openProfileModal(name) {
     if (!name) return;
+    CAR.syncRealTimeHeal(state.profiles);
+    state.openProfileName = name;
     const p = getProfileByName(name);
     $('#profile-body').innerHTML = PROF.renderProfileModal({
       name,
@@ -951,6 +1036,42 @@
       fights: state.fights
     });
     $('#dlg-profile').showModal();
+  }
+
+  function openSim100Modal(profA, profB, arm, bestOf) {
+    if (!profA || !profB || profA.id === profB.id) {
+      alert('Selecciona dos competidores distintos para simular 100 combates.');
+      return;
+    }
+    state.lastSim100Ctx = { profA, profB, arm, bestOf };
+    const r = SIM.simulateBatch(profA, profB, { count: 100, arm, bestOf, stateA: profA.career, stateB: profB.career });
+    const armLbl = arm === 'I' ? 'Brazo izquierdo' : 'Brazo derecho';
+    const boLbl = bestOf >= 5 ? `Supermatch Bo${bestOf}` : `Al mejor de ${bestOf}`;
+    $('#sim100-body').innerHTML = `
+      <div class="muted" style="margin-bottom:8px">100 combates silenciosos · <b>${armLbl}</b> · <b>${boLbl}</b> · Sin alterar récords, ELO, daño ni bajas médicas.</div>
+      <div class="sim100-bar-wrap">
+        <div class="sim100-bar-head">
+          <span style="color:#f87171">🔴 ${esc(r.nameA)}: ${r.pctA}% (${r.winsA}/100)</span>
+          <span style="color:#38bdf8">${r.pctB}% (${r.winsB}/100) · ${esc(r.nameB)} 🔵</span>
+        </div>
+        <div class="sim100-bar"><div class="sim100-bar-a" style="width:${r.pctA}%"></div></div>
+      </div>
+      <h4>📋 Desglose por método de victoria</h4>
+      <div class="sim100-grid">
+        <div class="stat-pill"><span>⚡ Flash Pin</span><b>${r.methods.flashPin}</b></div>
+        <div class="stat-pill"><span>💥 Pin normal</span><b>${r.methods.pin}</b></div>
+        <div class="stat-pill"><span>🪢 Strap Match</span><b>${r.methods.strap}</b></div>
+        <div class="stat-pill"><span>⚖️ 2 faltas de codo</span><b>${r.methods.fouls}</b></div>
+        <div class="stat-pill"><span>🛑 Parada médica (TKO)</span><b>${r.methods.medicalStop}</b></div>
+      </div>
+      <h4 style="margin-top:14px">💪 Telemetría media (100 combates)</h4>
+      <div class="sim100-grid">
+        <div class="stat-pill"><span>Pico medio 🔴 ${esc(r.nameA)}</span><b>${r.avgForceA} kg</b></div>
+        <div class="stat-pill"><span>Pico medio 🔵 ${esc(r.nameB)}</span><b>${r.avgForceB} kg</b></div>
+        <div class="stat-pill"><span>Duración media por ronda</span><b>${r.avgRoundSec} s</b></div>
+      </div>
+    `;
+    if (!$('#dlg-sim100').open) $('#dlg-sim100').showModal();
   }
 
   // ==================== CARGA MASIVA ====================
@@ -1154,19 +1275,49 @@
       setView('tourney');
     });
 
-    // Carrera: descansar plantilla (solo fatiga, nunca baja médica real)
+    // Filtro de división WAF en Biblioteca
+    $('#lib-div-filter').addEventListener('change', (ev) => {
+      state.libDivFilter = ev.target.value;
+      renderSetup();
+    });
+
+    // Laboratorio Simular 100 combates (desde Competidores y desde Combate)
+    $('#btn-sim-100').addEventListener('click', () => {
+      const pA = getProfileById($('#sel-corner-a').value);
+      const pB = getProfileById($('#sel-corner-b').value);
+      openSim100Modal(pA, pB, $('#sel-fight-arm').value, Number($('#sel-fight-bo').value) || 3);
+    });
+    $('#btn-fight-sim-100').addEventListener('click', () => {
+      if (!state.activeMatch) return;
+      const { profA, profB, res } = state.activeMatch;
+      openSim100Modal(profA, profB, res.summary.arm, res.summary.bestOf);
+    });
+    $('#btn-sim100-rerun').addEventListener('click', () => {
+      if (!state.lastSim100Ctx) return;
+      const { profA, profB, arm, bestOf } = state.lastSim100Ctx;
+      openSim100Modal(profA, profB, arm, bestOf);
+    });
+    $('#btn-sim100-close').addEventListener('click', () => $('#dlg-sim100').close());
+
+    // Carrera: descansar plantilla (reduce fatiga y actualiza lastHealTs, nunca acorta baja médica real)
     $('#btn-rest-all').addEventListener('click', async () => {
+      const now = Date.now();
       for (const p of state.profiles) {
-        if (p.career) p.career.fatigue = 0;
+        const c = CAR.ensureCareer(p, now);
+        c.damage = CAR.currentDamage(c, now);
+        c.fatigue = 0;
+        c.lastHealTs = now;
         await saveProfile(p);
       }
       renderCareerView();
     });
 
-    // Torneo: crear y acciones delegadas
+    // Torneo: crear (respetando filtro de categoría de peso WAF)
     $('#btn-create-tourney').addEventListener('click', () => {
-      const pool = state.profiles.filter((p) => !p.protected);
-      const usePool = pool.length >= 2 ? pool : state.profiles.slice();
+      const divId = $('#t-division') ? $('#t-division').value : 'all';
+      const nonProt = state.profiles.filter((p) => !p.protected && SIM.matchesDivision(p.weight, divId));
+      const allDiv = state.profiles.filter((p) => SIM.matchesDivision(p.weight, divId));
+      const usePool = nonProt.length >= 2 ? nonProt : allDiv;
       createTournamentFromProfiles(usePool, {
         format: $('#t-format').value,
         arm: $('#t-arm').value,
@@ -1383,12 +1534,22 @@
   // ==================== ARRANQUE ====================
   async function init() {
     await loadAll();
+    await syncHeal();
     bindEvents();
     $('#btn-sound').textContent = AUDIO.isSoundOn() ? '🔊' : '🔇';
     $('#btn-announcer').classList.toggle('active-toggle', AUDIO.isAnnouncerOn());
     setView('tourney'); // Arrancar siempre en Torneo
     setInterval(renderCountdownUI, 1000);
+    setInterval(() => { syncHeal(); }, 60000);
+    document.addEventListener('visibilitychange', () => {
+      if (!document.hidden) syncHeal();
+    });
   }
+
+  root.AApp = {
+    syncRealTimeHeal: (nowMs) => syncHeal(nowMs),
+    getState: () => state
+  };
 
   init();
 })(typeof self !== 'undefined' ? self : this);
