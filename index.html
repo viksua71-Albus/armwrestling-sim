@@ -4,17 +4,17 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#0b0e14">
-  <meta name="description" content="Armwrestling Sim v1.3 — Simulador de pulsos profesionales con doble eliminación oficial, brazo derecho e izquierdo, técnicas reales, parte médico y Salón de la Fama.">
+  <meta name="description" content="Armwrestling Sim v1.4 — Simulador de pulsos profesionales con doble eliminación oficial, brazo derecho e izquierdo, técnicas reales, parte médico y Salón de la Fama.">
   <link rel="manifest" href="manifest.json">
   <link rel="icon" href="icons/icon.svg" type="image/svg+xml">
-  <title>Armwrestling Sim v1.3 · Simulador de pulsos y torneos WAF</title>
-  <link rel="stylesheet" href="styles.css?v=1.3">
+  <title>Armwrestling Sim v1.4 · Simulador de pulsos y torneos WAF</title>
+  <link rel="stylesheet" href="styles.css?v=1.4">
 </head>
 <body>
   <header class="topbar">
     <div class="brand">
       <span class="brand-ico">💪</span>
-      <div><b>ARMWRESTLING</b> <span class="brand-sub">SIM</span> <span class="ver">v1.3</span></div>
+      <div><b>ARMWRESTLING</b> <span class="brand-sub">SIM</span> <span class="ver">v1.4</span></div>
     </div>
     <nav class="tabs" id="tabs-top" aria-label="Secciones">
       <button class="tab" data-view="setup" type="button">Competidores</button>
@@ -142,6 +142,7 @@
             <div class="btn-row" style="margin-top:12px; align-items:center; justify-content:space-between;">
               <label class="chk-inline"><input id="chk-faceoff" type="checkbox" checked> Mostrar Cara a Cara previo</label>
               <div class="btn-row">
+                <button id="btn-open-radar" class="btn ghost" type="button">🕸 Comparador Radar</button>
                 <button id="btn-sim-100" class="btn ghost" type="button">📊 Simular 100 combates</button>
                 <button id="btn-start-fight" class="btn primary" type="button">🔥 Iniciar pulso en mesa</button>
               </div>
@@ -194,12 +195,15 @@
         <div id="sb-rounds-strip" class="rounds-strip hidden"></div>
         <div id="sm-rest-bar" class="sm-rest-bar hidden"></div>
         <div class="card table-card">
+          <div id="replay-badge" class="replay-badge hidden">🔴 REPETICIÓN · 0,25×</div>
+          <div id="arena-maneuver-banner" class="arena-maneuver-banner hidden"></div>
           <div id="table-svg-wrap" class="table-svg-wrap"></div>
           <div id="live-telemetry-wrap" class="telemetry-wrap"></div>
           <div class="play-controls">
             <button id="btn-play-toggle" class="btn primary" type="button">▶ Reproducir</button>
             <button id="btn-step-next" class="btn ghost" type="button">⏭ Siguiente fase</button>
             <button id="btn-skip-end" class="btn ghost" type="button">⏩ Saltar al resultado</button>
+            <button id="btn-fight-radar" class="btn ghost" type="button">🕸 Comparador Radar</button>
             <button id="btn-fight-sim-100" class="btn ghost" type="button">📊 Simular 100 combates</button>
             <label class="speed-lbl">Velocidad
               <select id="sel-speed">
@@ -208,6 +212,12 @@
                 <option value="130">3×</option>
               </select>
             </label>
+            <span id="replay-controls" class="replay-controls hidden">
+              <button id="btn-replay-025" class="btn ghost small" type="button">⏪ Replay 0,25×</button>
+              <button id="btn-replay-050" class="btn ghost small" type="button">⏪ Replay 0,5×</button>
+              <button id="btn-replay-stop" class="btn danger small hidden" type="button">⏹ Detener replay</button>
+            </span>
+            <button id="btn-fight-ppv-card" class="btn gold hidden" type="button">🖼 Descargar tarjeta PPV (PNG)</button>
             <button id="btn-go-summary" class="btn gold hidden" type="button">🏥 Ver parte médico</button>
             <button id="btn-back-tourney" class="btn ghost hidden" type="button">← Volver al torneo</button>
           </div>
@@ -474,19 +484,38 @@
     </div>
   </dialog>
 
-  <script src="db.js?v=1.3"></script>
-  <script src="sim.js?v=1.3"></script>
-  <script src="table.js?v=1.3"></script>
-  <script src="faces.js?v=1.3"></script>
-  <script src="audio.js?v=1.3"></script>
-  <script src="bulk.js?v=1.3"></script>
-  <script src="countdown.js?v=1.3"></script>
-  <script src="elo.js?v=1.3"></script>
-  <script src="career.js?v=1.3"></script>
-  <script src="tourney.js?v=1.3"></script>
-  <script src="hof.js?v=1.3"></script>
-  <script src="profile.js?v=1.3"></script>
-  <script src="broadcast.js?v=1.3"></script>
-  <script src="app.js?v=1.3"></script>
+  <script src="db.js?v=1.4"></script>
+  <script src="sim.js?v=1.4"></script>
+  <script src="table.js?v=1.4"></script>
+  <script src="faces.js?v=1.4"></script>
+  <script src="audio.js?v=1.4"></script>
+  <script src="bulk.js?v=1.4"></script>
+  <script src="countdown.js?v=1.4"></script>
+  <script src="elo.js?v=1.4"></script>
+  <script src="career.js?v=1.4"></script>
+  <script src="tourney.js?v=1.4"></script>
+  <script src="hof.js?v=1.4"></script>
+  <script src="profile.js?v=1.4"></script>
+  <!-- ============ MODAL: COMPARADOR CARA A CARA (RADAR 6 EJES) ============ -->
+  <dialog id="dlg-compare" class="modal modal-wide">
+    <form method="dialog" class="modal-head">
+      <h3>🕸 Comparador Cara a Cara · Gráfico de Radar (6 ejes)</h3>
+      <button class="btn ghost small" value="cancel">✖</button>
+    </form>
+    <div class="modal-body">
+      <div class="cmp-selectors">
+        <label>Esquina Roja (A) <select id="cmp-sel-a"></select></label>
+        <label>Esquina Azul (B) <select id="cmp-sel-b"></select></label>
+      </div>
+      <div id="compare-body"></div>
+    </div>
+    <div class="modal-foot">
+      <button id="btn-cmp-close" class="btn primary" type="button">Cerrar</button>
+    </div>
+  </dialog>
+
+  <script src="compare.js?v=1.4"></script>
+  <script src="broadcast.js?v=1.4"></script>
+  <script src="app.js?v=1.4"></script>
 </body>
 </html>

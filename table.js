@@ -89,6 +89,9 @@
     const nameA = st.nameA || (st.fighterA && st.fighterA.name) || 'Esquina Roja';
     const nameB = st.nameB || (st.fighterB && st.fighterB.name) || 'Esquina Azul';
     const armLabel = st.arm === 'I' ? 'IZQUIERDO' : 'DERECHO';
+    const refPhase = st.refPhase || null;
+    const maneuver = st.maneuver || null;
+    const replaySpeed = st.replaySpeed || null;
     const foulBy = st.foulBy != null ? st.foulBy : -1;
     const pinWinner = st.pinWinner != null ? st.pinWinner : (angle <= -85 ? 0 : angle >= 85 ? 1 : -1);
 
@@ -331,6 +334,16 @@
       <!-- Correa oficial y chispas de tensión -->
       ${strapHtml}
       ${sparksHtml}
+
+
+      <!-- Protocolo oficial del árbitro (Grip / Ready / Go / Salida en falso) -->
+      ${refPhase === 'grip' ? `<g transform="translate(460, 128)"><rect x="-152" y="-22" width="304" height="44" rx="12" fill="rgba(15,23,42,0.92)" stroke="#eab308" stroke-width="2.2"/><text x="0" y="6" fill="#fde047" font-size="16" font-weight="900" text-anchor="middle" letter-spacing="0.08em">🤝 GRIP · CUADRANDO AGARRE</text></g>` : ''}
+      ${refPhase === 'ready' ? `<g transform="translate(460, 128)"><rect x="-118" y="-24" width="236" height="48" rx="12" fill="rgba(120,53,15,0.94)" stroke="#f59e0b" stroke-width="2.6"/><text x="0" y="7" fill="#fef08a" font-size="20" font-weight="900" text-anchor="middle" letter-spacing="0.14em">✋ READY…</text></g>` : ''}
+      ${refPhase === 'go' ? `<g transform="translate(460, 128)"><rect x="-102" y="-26" width="204" height="52" rx="14" fill="rgba(185,28,28,0.95)" stroke="#fef08a" stroke-width="3"/><text x="0" y="9" fill="#ffffff" font-size="24" font-weight="900" text-anchor="middle" letter-spacing="0.14em">💥 ¡GO!</text></g>` : ''}
+      ${refPhase === 'false_start' ? `<g transform="translate(460, 128)"><rect x="-195" y="-24" width="390" height="48" rx="12" fill="rgba(127,29,29,0.95)" stroke="#f59e0b" stroke-width="2.8"/><text x="0" y="7" fill="#fde68a" font-size="16" font-weight="900" text-anchor="middle" letter-spacing="0.07em">⚠ SALIDA EN FALSO · FALTA (${foulBy === 0 ? 'ROJO' : 'AZUL'})</text></g>` : ''}
+
+      <!-- Pastilla de Maniobra Mítica en directo -->
+      ${maneuver && pinWinner === -1 ? `<g transform="translate(460, 56)"><rect x="-185" y="-16" width="370" height="30" rx="15" fill="${maneuver.by === 0 ? 'rgba(153,27,27,0.95)' : 'rgba(3,105,161,0.95)'}" stroke="#facc15" stroke-width="2"/><text x="0" y="4" fill="#fef08a" font-size="12.5" font-weight="900" text-anchor="middle" letter-spacing="0.06em">${maneuver.icon} ${maneuver.label.toUpperCase()} · ${esc((maneuver.by === 0 ? nameA : nameB).slice(0, 16))}</text></g>` : ''}
 
       <!-- Insignias superiores de Pin o Correa -->
       ${pinBanner}

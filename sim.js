@@ -1,4 +1,4 @@
-/* Armwrestling Sim v1.2 — Motor biomecánico, técnicas de pulsos, Supermatch Bo5/Bo7, categorías WAF, simulación en lote (100x) y telemetría paso a paso. */
+/* Armwrestling Sim v1.4 — Motor biomecánico, maniobras míticas, protocolo árbitro + salidas en falso, Supermatch Bo5/Bo7, categorías WAF y telemetría. */
 (function (root, factory) {
   if (typeof module === 'object' && module.exports) module.exports = factory();
   else root.ASim = factory();
@@ -31,6 +31,12 @@
     hook: { id: 'hook', label: 'Hook', icon: '🪝', short: 'Agarre interior y bíceps' },
     press: { id: 'press', label: 'Press', icon: '💥', short: 'Empuje de hombro y tríceps' }
   };
+  const MANEUVERS = {
+    kings_move: { id: 'kings_move', label: "King's Move", icon: '👑', short: 'Bloqueo defensivo extremo con ángulo abierto', color: '#f59e0b' },
+    flop_wrist_press: { id: 'flop_wrist_press', label: 'Flop Wrist Press', icon: '🔨', short: 'Muñeca vencida + hombro encima aplastando al pad', color: '#ef4444' },
+    posting_toproll: { id: 'posting_toproll', label: 'Posting Toproll', icon: '🦅', short: 'Arranque alto de nudillos rompiendo el agarre rival', color: '#38bdf8' }
+  };
+
 
   const clamp = (x, a, b) => Math.min(b, Math.max(a, x));
   const round1 = (x) => Math.round(x * 10) / 10;
@@ -203,7 +209,9 @@
     const events = [];
     let strapCount = 0;
     let totalFouls = 0;
+    let falseStartCount = 0;
     let flashPinCount = 0;
+    const maneuversUsed = [];
     let fastestFlashPin = null;
     let matchStopReason = null;
     let winner = null;
@@ -243,6 +251,55 @@
 
       const boScale = bestOf === 7 ? 0.42 : bestOf === 5 ? 0.52 : bestOf === 3 ? 0.68 : 0.95;
 
+
+      // Protocolo del árbitro: posible Salida en falso (False Start) antes del ¡GO!
+      const fsCandidates = [0, 1];
+      let fsChecks = 0;
+      while (fsChecks < 2 && roundWinner === null) {
+        fsChecks++;
+        const fsOrder = rng() < 0.5 ? [0, 1] : [1, 0];
+        let triggered = false;
+        for (const ci of fsOrder) {
+          const fc = fighters[ci];
+          const fsProb = opts.forceFalseStart === ci && fsChecks === 1 && roundNum === 1
+            ? 1.0
+            : clamp(0.065 + (fc.grip >= 8 ? 0.025 : 0) + (styles[ci] !== 'hook' ? 0.015 : 0) - fc.exp * 0.012, 0.018, 0.14);
+          if (rng() < fsProb) {
+            triggered = true;
+            stepIdx++;
+            roundFouls[ci]++;
+            med[ci].fouls++;
+            totalFouls++;
+            falseStartCount++;
+            if (roundFouls[ci] >= 2) {
+              roundWinner = 1 - ci;
+              roundMethod = 'Faltas (salida en falso · 2.ª falta)';
+              med[ci].foulRoundsLost++;
+              steps.push({
+                tick: stepIdx, angle: 0, strapped, tension: 30,
+                forceKgA: round1(powerBase[0] * 0.35), forceKgB: round1(powerBase[1] * 0.35),
+                stamina: [Math.round(stamina[0] * 100), Math.round(stamina[1] * 100)],
+                event: 'foul_loss', foulBy: ci, refPhase: 'false_start',
+                note: `🚫 ¡2.ª FALTA (SALIDA EN FALSO) de ${fc.name}! Pierde la ronda por reglamento WAF.`
+              });
+              events.push({ type: 'foul_loss', round: roundNum, by: ci, winner: roundWinner, text: `Ronda ${roundNum}: 🚫 2.ª falta por salida en falso de ${fc.name}. Ronda perdida.` });
+            } else {
+              steps.push({
+                tick: stepIdx, angle: 0, strapped, tension: 32,
+                forceKgA: round1(powerBase[0] * 0.38), forceKgB: round1(powerBase[1] * 0.38),
+                stamina: [Math.round(stamina[0] * 100), Math.round(stamina[1] * 100)],
+                event: 'false_start', foulBy: ci, refPhase: 'false_start',
+                note: `⚠ ¡SALIDA EN FALSO de ${fc.name}! Salió antes del ¡GO! (+1 falta oficial). Se reinicia el Grip.`
+              });
+              events.push({ type: 'false_start', round: roundNum, by: ci, text: `Ronda ${roundNum}: ⚠ Salida en falso de ${fc.name} (+1 falta). Reinicio de Grip.` });
+            }
+            break;
+          }
+        }
+        if (!triggered) break;
+      }
+
+      const roundManeuvers = { kings_move: [false, false], flop_wrist_press: [false, false], posting_toproll: [false, false] };
       for (let tick = 0; tick < 18 && roundWinner === null; tick++) {
         stepIdx++;
         const eff0 = powerBase[0] * (0.48 + 0.52 * stamina[0]) * (0.86 + rng() * 0.28) * (strapped ? 1.06 : 1.0);
@@ -261,6 +318,74 @@
         const burst = tick === 0 && Math.abs(diffRatio) > 0.14 ? 1.55 : 1.0;
         const delta = diffRatio * 96 * burst + (rng() - 0.5) * 16;
         angle = clamp(angle + delta, -90, 90);
+        let activeManeuver = null;
+        let maneuverNote = null;
+        let kmShoulderFoul = false;
+
+        // 1) Posting Toproll: arranque explosivo (ticks 0-2) con muñeca y palanca alta
+        if (tick <= 2 && Math.abs(angle) < 82) {
+          for (const ci of (rng() < 0.5 ? [0, 1] : [1, 0])) {
+            const fc = fighters[ci];
+            const opp = fighters[1 - ci];
+            const qual = styles[ci] === 'toproll' && (fc.leverCm >= opp.leverCm - 0.5 || fc.pronation >= 66);
+            if (qual && !roundManeuvers.posting_toproll[ci] && rng() < 0.36) {
+              roundManeuvers.posting_toproll[ci] = true;
+              const push = (ci === 0 ? -1 : 1) * (16 + rng() * 14);
+              angle = clamp(angle + push, -90, 90);
+              med[ci].wristPronator = clamp(med[ci].wristPronator + 3.2 * boScale, 0, 100);
+              activeManeuver = { id: 'posting_toproll', by: ci, label: MANEUVERS.posting_toproll.label, icon: MANEUVERS.posting_toproll.icon };
+              maneuversUsed.push({ round: roundNum, id: 'posting_toproll', label: MANEUVERS.posting_toproll.label, icon: MANEUVERS.posting_toproll.icon, by: ci, byName: fc.name });
+              maneuverNote = `🦅 ¡POSTING TOPROLL de ${fc.name}! Sube los nudillos en el arranque y rompe el agarre de ${opp.name}.`;
+              events.push({ type: 'maneuver', maneuver: 'posting_toproll', round: roundNum, by: ci, text: `Ronda ${roundNum}: ${maneuverNote}` });
+              break;
+            }
+          }
+        }
+
+        // 2) King's Move: defensa extrema cuando un luchador está cerca del pin (|angle| >= 52°)
+        if (!activeManeuver && Math.abs(angle) >= 52 && Math.abs(angle) < 90) {
+          const def = angle > 52 ? 0 : 1;
+          const atk = 1 - def;
+          const fDef = fighters[def];
+          const fAtk = fighters[atk];
+          const qual = (fDef.leverCm >= fAtk.leverCm - 1.0 || fDef.backPressure >= 60);
+          if (qual && !roundManeuvers.kings_move[def] && rng() < 0.45) {
+            roundManeuvers.kings_move[def] = true;
+            const pullBack = (def === 0 ? -1 : 1) * (14 + rng() * 10);
+            angle = clamp(angle + pullBack, -82, 82);
+            stamina[atk] = clamp(stamina[atk] - 0.085, 0.10, 1.0);
+            const kmRes = (1.12 - fDef.tendon * 0.035) * boScale;
+            med[def].bicepTendon = clamp(med[def].bicepTendon + 8.5 * kmRes, 0, 100);
+            med[def].elbowStrain = clamp(med[def].elbowStrain + 4.5 * kmRes, 0, 100);
+            activeManeuver = { id: 'kings_move', by: def, label: MANEUVERS.kings_move.label, icon: MANEUVERS.kings_move.icon };
+            maneuversUsed.push({ round: roundNum, id: 'kings_move', label: MANEUVERS.kings_move.label, icon: MANEUVERS.kings_move.icon, by: def, byName: fDef.name });
+            maneuverNote = `👑 ¡KING'S MOVE de ${fDef.name}! Bloquea el brazo abierto al borde del pad y vacía el tanque de ${fAtk.name} (tensión extrema en bíceps).`;
+            events.push({ type: 'maneuver', maneuver: 'kings_move', round: roundNum, by: def, text: `Ronda ${roundNum}: ${maneuverNote}` });
+            if (rng() < 0.22) kmShoulderFoul = true;
+          }
+        }
+
+        // 3) Flop Wrist Press: potencia de tríceps/peso aplastando con el hombro encima tras ceder muñeca
+        if (!activeManeuver && tick >= 1 && Math.abs(angle) < 76) {
+          for (const ci of (rng() < 0.5 ? [0, 1] : [1, 0])) {
+            const fc = fighters[ci];
+            const opp = fighters[1 - ci];
+            const qual = (styles[ci] === 'press' || (fc.sidePressure >= 66 && fc.weight >= 78));
+            if (qual && !roundManeuvers.flop_wrist_press[ci] && rng() < 0.26) {
+              roundManeuvers.flop_wrist_press[ci] = true;
+              const crush = (ci === 0 ? -1 : 1) * (24 + rng() * 14);
+              angle = clamp(angle + crush, -90, 90);
+              const fpRes = (1.12 - fc.tendon * 0.035) * boScale;
+              med[ci].humerusRisk = clamp(med[ci].humerusRisk + 6.8 * fpRes, 0, 100);
+              med[ci].elbowStrain = clamp(med[ci].elbowStrain + 6.2 * fpRes, 0, 100);
+              activeManeuver = { id: 'flop_wrist_press', by: ci, label: MANEUVERS.flop_wrist_press.label, icon: MANEUVERS.flop_wrist_press.icon };
+              maneuversUsed.push({ round: roundNum, id: 'flop_wrist_press', label: MANEUVERS.flop_wrist_press.label, icon: MANEUVERS.flop_wrist_press.icon, by: ci, byName: fc.name });
+              maneuverNote = `🔨 ¡FLOP WRIST PRESS de ${fc.name}! Cede la muñeca pero mete todo el hombro encima para aplastar hacia el pad.`;
+              events.push({ type: 'maneuver', maneuver: 'flop_wrist_press', round: roundNum, by: ci, text: `Ronda ${roundNum}: ${maneuverNote}` });
+              break;
+            }
+          }
+        }
 
         const drainBase = (0.032 + (tension / 100) * 0.038) * (isSupermatch ? 1.08 : 1.0);
         stamina[0] = clamp(stamina[0] - drainBase * (angle > 20 ? 1.25 : 0.92), 0.12, 1.0);
@@ -281,7 +406,7 @@
 
         // Posible Slip → Correa oficial
         if (!strapped && !slipTriggered && tick >= 2 && tick <= 8 && tension > 68 && Math.abs(angle) < 48) {
-          const slipProb = (styles[0] === 'toproll' || styles[1] === 'toproll') ? 0.22 : 0.11;
+          const slipProb = (activeManeuver && activeManeuver.id === 'posting_toproll') ? 0.34 : (styles[0] === 'toproll' || styles[1] === 'toproll') ? 0.22 : 0.11;
           if (rng() < slipProb) {
             strapped = true;
             slipTriggered = true;
@@ -300,10 +425,10 @@
         }
 
         // Posible Falta de codo
-        const foulCandidate = angle > 36 ? 0 : angle < -36 ? 1 : (rng() < 0.5 ? 0 : 1);
+        const foulCandidate = kmShoulderFoul && activeManeuver ? activeManeuver.by : (angle > 36 ? 0 : angle < -36 ? 1 : (rng() < 0.5 ? 0 : 1));
         const fCand = fighters[foulCandidate];
         const foulBase = (styles[foulCandidate] === 'press' ? 0.065 : 0.035) + (Math.abs(angle) > 45 ? 0.045 : 0) - fCand.exp * 0.006;
-        if (tick >= 1 && Math.abs(angle) < 88 && rng() < Math.max(0.012, foulBase)) {
+        if ((kmShoulderFoul || (tick >= 1 && Math.abs(angle) < 88 && rng() < Math.max(0.012, foulBase)))) {
           roundFouls[foulCandidate]++;
           med[foulCandidate].fouls++;
           totalFouls++;
@@ -365,7 +490,7 @@
             tick: stepIdx, angle: roundWinner === 0 ? -90 : 90, strapped, tension: round1(tension),
             forceKgA: forceKg0, forceKgB: forceKg1,
             stamina: [Math.round(stamina[0] * 100), Math.round(stamina[1] * 100)],
-            event: 'pin', winner: roundWinner, flashPin: isFlashPin,
+            event: 'pin', winner: roundWinner, flashPin: isFlashPin, maneuver: activeManeuver,
             note: isFlashPin
               ? `⚡ ¡FLASH PIN! ${fighters[roundWinner].name} fulmina el brazo de ${fighters[1 - roundWinner].name} en el arranque.`
               : `💥 ¡PIN! ${fighters[roundWinner].name} lleva el brazo de ${fighters[1 - roundWinner].name} a la almohadilla (${roundMethod}).`
@@ -385,7 +510,9 @@
           tick: stepIdx, angle: round1(angle), strapped, tension: round1(tension),
           forceKgA: forceKg0, forceKgB: forceKg1,
           stamina: [Math.round(stamina[0] * 100), Math.round(stamina[1] * 100)],
-          event: 'pull', note
+          event: activeManeuver ? 'maneuver' : 'pull',
+          maneuver: activeManeuver,
+          note: maneuverNote || note
         });
       }
 
@@ -513,6 +640,8 @@
       flashPinCount,
       fastestFlashPin,
       totalFouls,
+      falseStartCount,
+      maneuvers: maneuversUsed,
       durationSec: round1(rounds.reduce((acc, r) => acc + r.durationSec, 0)),
       medical
     };
@@ -573,7 +702,7 @@
   }
 
   return {
-    LIMITS, WAF_DIVISIONS, STYLES,
+    LIMITS, WAF_DIVISIONS, STYLES, MANEUVERS,
     weightDivisionId, weightClass, matchesDivision,
     estimateAnthro, normalize, winOdds, simulateMatch, simulateBatch
   };
