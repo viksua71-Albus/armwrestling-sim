@@ -1,0 +1,434 @@
+<!doctype html>
+<html lang="es-ES">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#0b0e14">
+  <meta name="description" content="Armwrestling Sim v1.0 — Simulador de pulsos profesionales con doble eliminación oficial, brazo derecho e izquierdo, técnicas reales, parte médico y Salón de la Fama.">
+  <link rel="manifest" href="manifest.json">
+  <link rel="icon" href="icons/icon.svg" type="image/svg+xml">
+  <title>Armwrestling Sim v1.0 · Simulador de pulsos y torneos WAF</title>
+  <link rel="stylesheet" href="styles.css?v=1.0">
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <span class="brand-ico">💪</span>
+      <div><b>ARMWRESTLING</b> <span class="brand-sub">SIM</span> <span class="ver">v1.0</span></div>
+    </div>
+    <nav class="tabs" id="tabs-top" aria-label="Secciones">
+      <button class="tab" data-view="setup" type="button">Competidores</button>
+      <button class="tab" data-view="fight" type="button">Combate</button>
+      <button class="tab" data-view="summary" type="button">Resumen médico</button>
+      <button class="tab" data-view="career" type="button">Carrera</button>
+      <button class="tab active" data-view="tourney" type="button">Torneo</button>
+      <button class="tab" data-view="hof" type="button">🏅 Salón de la Fama</button>
+    </nav>
+    <div class="top-actions">
+      <button id="btn-cd-pill" class="btn small cd-pill hidden" type="button" title="Ir a la cuenta atrás del torneo"></button>
+      <button id="btn-reset" class="btn small ghost" type="button" title="Reiniciar el simulador">↺ Reiniciar</button>
+      <button id="btn-announcer" class="btn small ghost" type="button" aria-pressed="false" title="Locutor con voz en español (solo salida)">🎙 Locutor</button>
+      <button id="btn-sound" class="btn small ghost" type="button" aria-pressed="true" title="Sonido de arena">🔊</button>
+    </div>
+  </header>
+
+  <main>
+    <!-- ============ 1. COMPETIDORES ============ -->
+    <section id="view-setup" class="view">
+      <div class="notice">
+        <b>Simulación deportiva ficticia de pulsos (Armwrestling).</b> Los valores biomecánicos y el parte médico son orientativos y no sustituyen el criterio de un profesional sanitario.
+      </div>
+
+      <div class="setup-grid">
+        <!-- Biblioteca de perfiles -->
+        <div class="card">
+          <div class="card-head">
+            <h2>👥 Biblioteca de competidores (<span id="lib-count">0</span>)</h2>
+            <div class="btn-row">
+              <button id="btn-open-bulk" class="btn primary small" type="button">📥 Carga masiva</button>
+              <button id="btn-export-json" class="btn ghost small" type="button">📤 Exportar JSON</button>
+              <label class="btn ghost small file-btn">📂 Importar JSON<input id="inp-import-json" type="file" accept=".json,application/json"></label>
+            </div>
+          </div>
+          <div id="lib-list" class="lib-list"></div>
+        </div>
+
+        <!-- Formulario de perfil + Combate individual -->
+        <div class="setup-right">
+          <div class="card">
+            <div class="card-head">
+              <h2 id="form-title">➕ Nuevo competidor</h2>
+              <button id="btn-form-clear" class="btn ghost small" type="button">Limpiar</button>
+            </div>
+            <form id="fighter-form" class="form-grid">
+              <input type="hidden" id="f-id">
+              <label class="span-2">Nombre
+                <input id="f-name" type="text" required placeholder="Ej.: Ismael Pons Ferrer o Alba">
+              </label>
+              <label>Sexo
+                <select id="f-sex"><option value="M">Masculino</option><option value="F">Femenino</option></select>
+              </label>
+              <label>Edad (años)
+                <input id="f-age" type="number" min="18" max="65" value="29">
+              </label>
+              <label>Altura (cm)
+                <input id="f-height" type="number" min="140" max="225" step="0.5" value="180">
+              </label>
+              <label>Peso (kg)
+                <input id="f-weight" type="number" min="45" max="200" step="0.5" value="85">
+              </label>
+              <label>Grasa corporal (%)
+                <input id="f-bf" type="number" min="5" max="45" step="0.5" value="17">
+              </label>
+              <label>Brazo dominante
+                <select id="f-dom"><option value="D">Derecho</option><option value="I">Izquierdo</option></select>
+              </label>
+              <label>Fuerza agarre (1–10)
+                <input id="f-grip" type="number" min="1" max="10" value="6">
+              </label>
+              <label>Resistencia tendón (1–10)
+                <input id="f-tendon" type="number" min="1" max="10" value="6">
+              </label>
+              <label>Experiencia (0–5)
+                <input id="f-exp" type="number" min="0" max="5" value="3">
+              </label>
+              <label>Tono de piel
+                <select id="f-skin">
+                  <option value="0">Muy clara</option><option value="1">Clara</option><option value="2" selected>Media</option>
+                  <option value="3">Morena</option><option value="4">Oscura</option><option value="5">Muy oscura</option>
+                </select>
+              </label>
+              <div class="span-2 anthro-preview" id="anthro-preview"></div>
+              <div class="span-2 btn-row">
+                <button class="btn primary" type="submit">💾 Guardar competidor</button>
+              </div>
+            </form>
+          </div>
+
+          <div class="card">
+            <h2>⚔️ Pulso individual</h2>
+            <div class="match-setup-grid">
+              <label>Esquina Roja (A)
+                <select id="sel-corner-a"></select>
+              </label>
+              <label>Esquina Azul (B)
+                <select id="sel-corner-b"></select>
+              </label>
+              <label>Brazo oficial
+                <select id="sel-fight-arm"><option value="D">💪 Brazo derecho</option><option value="I">💪 Brazo izquierdo</option></select>
+              </label>
+              <label>Formato
+                <select id="sel-fight-bo">
+                  <option value="1">1 ronda (eliminatoria rápida)</option>
+                  <option value="3" selected>Al mejor de 3 rondas</option>
+                  <option value="5">Al mejor de 5 (Supermatch)</option>
+                </select>
+              </label>
+            </div>
+            <div class="btn-row" style="margin-top:12px; align-items:center; justify-content:space-between;">
+              <label class="chk-inline"><input id="chk-faceoff" type="checkbox" checked> Mostrar Cara a Cara previo</label>
+              <button id="btn-start-fight" class="btn primary" type="button">🔥 Iniciar pulso en mesa</button>
+            </div>
+            <div id="fight-setup-warn" class="warn-box hidden"></div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ============ 2. COMBATE EN MESA ============ -->
+    <section id="view-fight" class="view">
+      <div id="broadcast-bar" class="broadcast-bar hidden">
+        <span id="broadcast-label">📺 RETRANSMISIÓN EN DIRECTO</span>
+        <button id="btn-stop-broadcast" class="btn danger small" type="button">⏹ Detener retransmisión</button>
+      </div>
+
+      <div id="fight-empty" class="card empty-state">
+        <h3>Sin pulso activo en la mesa</h3>
+        <p class="muted">Elige dos competidores en <b>Competidores</b> o lanza cualquier cruce desde <b>Torneo</b>.</p>
+      </div>
+
+      <div id="fight-stage" class="hidden">
+        <div class="card scoreboard">
+          <div class="sb-side red">
+            <div id="sb-av-a" class="sb-av"></div>
+            <div>
+              <div class="sb-name" id="sb-name-a">Rojo</div>
+              <div class="sb-meta" id="sb-meta-a"></div>
+              <div class="sb-style" id="sb-style-a"></div>
+            </div>
+            <div class="sb-score" id="sb-score-a">0</div>
+          </div>
+          <div class="sb-center">
+            <div class="sb-context" id="sb-context">PULSO OFICIAL</div>
+            <div class="sb-round" id="sb-round">Ronda 1</div>
+            <div class="sb-badges" id="sb-badges"></div>
+          </div>
+          <div class="sb-side blue">
+            <div class="sb-score" id="sb-score-b">0</div>
+            <div style="text-align:right">
+              <div class="sb-name" id="sb-name-b">Azul</div>
+              <div class="sb-meta" id="sb-meta-b"></div>
+              <div class="sb-style" id="sb-style-b"></div>
+            </div>
+            <div id="sb-av-b" class="sb-av"></div>
+          </div>
+        </div>
+
+        <div class="card table-card">
+          <div id="table-svg-wrap" class="table-svg-wrap"></div>
+          <div class="play-controls">
+            <button id="btn-play-toggle" class="btn primary" type="button">▶ Reproducir</button>
+            <button id="btn-step-next" class="btn ghost" type="button">⏭ Siguiente fase</button>
+            <button id="btn-skip-end" class="btn ghost" type="button">⏩ Saltar al resultado</button>
+            <label class="speed-lbl">Velocidad
+              <select id="sel-speed">
+                <option value="520">1×</option>
+                <option value="280" selected>2×</option>
+                <option value="130">3×</option>
+              </select>
+            </label>
+            <button id="btn-go-summary" class="btn gold hidden" type="button">🏥 Ver parte médico</button>
+            <button id="btn-back-tourney" class="btn ghost hidden" type="button">← Volver al torneo</button>
+          </div>
+          <div id="live-call" class="live-call">Pulsa «Reproducir» para iniciar el pulso en mesa.</div>
+        </div>
+
+        <div class="card">
+          <h3>📜 Crónica de la mesa</h3>
+          <ul id="fight-log" class="fight-log"></ul>
+        </div>
+      </div>
+    </section>
+
+    <!-- ============ 3. RESUMEN MÉDICO ============ -->
+    <section id="view-summary" class="view">
+      <div id="summary-empty" class="card empty-state">
+        <h3>Sin parte médico todavía</h3>
+        <p class="muted">Completa un pulso para ver el mapa anatómico de tensión del brazo, lesiones detectadas y días de baja médica.</p>
+      </div>
+      <div id="summary-content" class="hidden"></div>
+    </section>
+
+    <!-- ============ 4. CARRERA ============ -->
+    <section id="view-career" class="view">
+      <div class="card">
+        <div class="card-head">
+          <h2>📈 Estado de carrera y condición física</h2>
+          <button id="btn-rest-all" class="btn ghost small" type="button" title="Reduce la fatiga acumulada (no acorta las bajas médicas reales de calendario)">💤 Descansar plantilla (solo fatiga)</button>
+        </div>
+        <p class="muted" style="margin-top:0">Las <b>bajas médicas</b> cuentan por días reales de calendario y bloquean la participación en combates y torneos hasta la fecha de alta.</p>
+        <div id="career-table-wrap"></div>
+      </div>
+    </section>
+
+    <!-- ============ 5. TORNEO (PESTAÑA INICIAL ACTIVA) ============ -->
+    <section id="view-tourney" class="view active">
+      <div id="countdown-host"></div>
+      <div id="tourney-belt-host"></div>
+      <div id="tourney-excl-host"></div>
+
+      <div class="card tourney-setup-card">
+        <div class="card-head">
+          <h2>🏆 Configurar nuevo torneo de pulsos</h2>
+          <button id="btn-tourney-bulk" class="btn primary small" type="button">📥 Carga masiva + Torneo</button>
+        </div>
+        <div class="tourney-form-grid">
+          <label>Nombre de edición
+            <input id="t-edition" type="text" value="Edición #1" placeholder="Ej.: Edición #1">
+          </label>
+          <label>Formato oficial
+            <select id="t-format">
+              <option value="double" selected>🏆 Doble eliminación oficial (WAF)</option>
+              <option value="single">⚡ Eliminación directa (con 3.º puesto)</option>
+            </select>
+          </label>
+          <label>Brazo del torneo
+            <select id="t-arm">
+              <option value="D" selected>💪 Brazo derecho</option>
+              <option value="I">💪 Brazo izquierdo</option>
+            </select>
+          </label>
+          <label>Orden del cuadro
+            <select id="t-order">
+              <option value="random" selected>Aleatorio</option>
+              <option value="list">Orden de la lista</option>
+              <option value="elo">Cabezas de serie (ELO)</option>
+            </select>
+          </label>
+          <div class="tourney-create-btn">
+            <button id="btn-create-tourney" class="btn primary" type="button">🏆 Crear cuadro</button>
+          </div>
+        </div>
+        <div id="t-create-msg" class="warn-box hidden"></div>
+      </div>
+
+      <div id="tourney-active-wrap" class="hidden"></div>
+    </section>
+
+    <!-- ============ 6. SALÓN DE LA FAMA ============ -->
+    <section id="view-hof" class="view">
+      <div id="hof-belt-host"></div>
+      <div class="hof-grid">
+        <div class="card">
+          <h2>🏅 Ranking ELO (Libra por Libra)</h2>
+          <div id="hof-elo-wrap"></div>
+        </div>
+        <div class="card">
+          <h2>🏥 Bajas médicas activas (tiempo real)</h2>
+          <div id="hof-med-wrap"></div>
+        </div>
+      </div>
+      <div class="card" style="margin-top:16px">
+        <h2>🏆 Historial permanente de torneos</h2>
+        <div id="hof-history-wrap"></div>
+      </div>
+      <div class="card" style="margin-top:16px">
+        <h2>🔥 Historial de desafíos contra 🔒 Alba</h2>
+        <div id="hof-alba-wrap"></div>
+      </div>
+    </section>
+  </main>
+
+  <!-- ============ MODAL: CARGA MASIVA ============ -->
+  <dialog id="dlg-bulk" class="modal modal-wide">
+    <form method="dialog" class="modal-head">
+      <h3>📥 Carga masiva de competidores</h3>
+      <button class="btn ghost small" value="cancel">✖</button>
+    </form>
+    <div class="modal-body">
+      <p class="muted">Pega tu lista copiada de la web (<code>1. Ismael Pons Ferrer · 39 años · 25,5 P · 1,81 m · 84 kg</code>) o desde Excel/CSV (<code>Nombre;Altura;Peso;Edad...</code>). El perfil <b>🔒 Alba</b> siempre se conserva protegido.</p>
+      <div class="bulk-top-row">
+        <label>Sexo por defecto (si no aparece en la línea)
+          <select id="bulk-def-sex"><option value="M" selected>Masculino</option><option value="F">Femenino</option></select>
+        </label>
+        <label>Modo de importación
+          <select id="bulk-mode">
+            <option value="replace" selected>Reemplazar lista (conservando 🔒 Alba)</option>
+            <option value="append">Añadir a la lista actual</option>
+          </select>
+        </label>
+        <button id="btn-bulk-template" class="btn ghost small" type="button">⬇ Plantilla CSV</button>
+      </div>
+      <textarea id="bulk-text" rows="8" placeholder="1. Ismael Pons Ferrer · 39 años · 25,5 P · 1,81 m · 84 kg&#10;2. Adrián Cortés Fuentes · 58 años · 24,9 M · 1,76 m · 82 kg"></textarea>
+      <div id="bulk-preview" class="bulk-preview"></div>
+
+      <div class="bulk-tourney-box">
+        <label class="chk-inline"><input id="bulk-auto-tourney" type="checkbox" checked> <b>Crear torneo automáticamente tras importar</b></label>
+        <div class="tourney-form-grid" style="margin-top:10px">
+          <label>Edición <input id="bulk-t-edition" type="text" value="Edición #1"></label>
+          <label>Formato
+            <select id="bulk-t-format">
+              <option value="double" selected>🏆 Doble eliminación (WAF)</option>
+              <option value="single">⚡ Eliminación directa</option>
+            </select>
+          </label>
+          <label>Brazo
+            <select id="bulk-t-arm">
+              <option value="D" selected>💪 Derecho</option>
+              <option value="I">💪 Izquierdo</option>
+            </select>
+          </label>
+          <label>Orden
+            <select id="bulk-t-order">
+              <option value="random" selected>Aleatorio</option>
+              <option value="list">Orden de lista</option>
+              <option value="elo">Cabezas de serie (ELO)</option>
+            </select>
+          </label>
+        </div>
+        <div class="tourney-form-grid" style="margin-top:8px">
+          <label>Fecha inicio (opcional · Madrid) <input id="bulk-cd-date" type="date"></label>
+          <label>Hora inicio (Madrid) <input id="bulk-cd-time" type="time"></label>
+          <label class="span-2">Título cuenta atrás <input id="bulk-cd-title" type="text" placeholder="Ej.: GRAN VELADA DE PULSOS"></label>
+        </div>
+      </div>
+    </div>
+    <div class="modal-foot">
+      <button id="btn-bulk-cancel" class="btn ghost" type="button">Cancelar</button>
+      <button id="btn-bulk-import" class="btn primary" type="button">📥 Importar competidores</button>
+    </div>
+  </dialog>
+
+  <!-- ============ MODAL: CUENTA ATRÁS ============ -->
+  <dialog id="dlg-countdown" class="modal">
+    <form method="dialog" class="modal-head">
+      <h3>⏱ Programar cuenta atrás (Hora peninsular · Europe/Madrid)</h3>
+      <button class="btn ghost small" value="cancel">✖</button>
+    </form>
+    <div class="modal-body">
+      <p class="muted">La fecha y la hora se calculan siempre en <b>horario peninsular español (CET/CEST)</b>, independientemente de la zona horaria de tu navegador.</p>
+      <div class="form-grid">
+        <label class="span-2">Título del evento
+          <input id="cd-in-title" type="text" placeholder="NOCHE DE PULSOS · TORNEO OFICIAL">
+        </label>
+        <label>Fecha (Madrid)
+          <input id="cd-in-date" type="date">
+        </label>
+        <label>Hora (Madrid)
+          <input id="cd-in-time" type="time" value="21:00">
+        </label>
+      </div>
+    </div>
+    <div class="modal-foot">
+      <button id="btn-cd-cancel" class="btn ghost" type="button">Cancelar</button>
+      <button id="btn-cd-save" class="btn primary" type="button">💾 Guardar cuenta atrás</button>
+    </div>
+  </dialog>
+
+  <!-- ============ MODAL: CARA A CARA ============ -->
+  <dialog id="dlg-faceoff" class="modal modal-wide">
+    <form method="dialog" class="modal-head">
+      <h3>🔥 Cara a Cara previo</h3>
+      <button class="btn ghost small" value="cancel">✖</button>
+    </form>
+    <div id="faceoff-body" class="modal-body"></div>
+    <div class="modal-foot">
+      <button id="btn-fo-cancel" class="btn ghost" type="button">Cerrar</button>
+      <button id="btn-fo-start" class="btn primary" type="button">⚔️ ¡A la mesa! Iniciar pulso</button>
+    </div>
+  </dialog>
+
+  <!-- ============ MODAL: FICHA DE COMPETIDOR ============ -->
+  <dialog id="dlg-profile" class="modal modal-wide">
+    <form method="dialog" class="modal-head">
+      <h3>📋 Ficha oficial del competidor</h3>
+      <button class="btn ghost small" value="cancel">✖</button>
+    </form>
+    <div id="profile-body" class="modal-body"></div>
+    <div class="modal-foot">
+      <button id="btn-prof-close" class="btn primary" type="button">Cerrar</button>
+    </div>
+  </dialog>
+
+  <!-- ============ MODAL: REINICIAR ============ -->
+  <dialog id="dlg-reset" class="modal">
+    <form method="dialog" class="modal-head">
+      <h3>↺ Reiniciar simulador</h3>
+      <button class="btn ghost small" value="cancel">✖</button>
+    </form>
+    <div class="modal-body">
+      <p><b>Borrar lista y torneo actual:</b> elimina el cuadro en curso, los combates y los competidores no protegidos, pero <u>conserva intactos</u> a <b>🔒 Alba</b>, el <b>Salón de la Fama</b>, el <b>ranking ELO</b>, el <b>cinturón vigente</b>, el historial de <b>revanchas</b> y las <b>bajas médicas activas</b>.</p>
+    </div>
+    <div class="modal-foot">
+      <button id="btn-reset-cancel" class="btn ghost" type="button">Cancelar</button>
+      <button id="btn-reset-tourney-only" class="btn ghost" type="button">Solo borrar torneo</button>
+      <button id="btn-reset-all" class="btn danger" type="button">🗑 Borrar todo (conservando 🔒 Alba y registros)</button>
+    </div>
+  </dialog>
+
+  <script src="db.js?v=1.0"></script>
+  <script src="sim.js?v=1.0"></script>
+  <script src="table.js?v=1.0"></script>
+  <script src="faces.js?v=1.0"></script>
+  <script src="audio.js?v=1.0"></script>
+  <script src="bulk.js?v=1.0"></script>
+  <script src="countdown.js?v=1.0"></script>
+  <script src="elo.js?v=1.0"></script>
+  <script src="career.js?v=1.0"></script>
+  <script src="tourney.js?v=1.0"></script>
+  <script src="hof.js?v=1.0"></script>
+  <script src="profile.js?v=1.0"></script>
+  <script src="broadcast.js?v=1.0"></script>
+  <script src="app.js?v=1.0"></script>
+</body>
+</html>
