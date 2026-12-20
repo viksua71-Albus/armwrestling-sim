@@ -1,4 +1,4 @@
-/* Armwrestling Sim v1.0 — Cuenta atrás épica del torneo en horario peninsular español (Europe/Madrid · CET/CEST). */
+/* Armwrestling Sim v1.3 — Cuenta atrás épica del torneo en horario peninsular español (Europe/Madrid · CET/CEST). */
 (function (root, factory) {
   if (typeof module === 'object' && module.exports) module.exports = factory();
   else root.ACountdown = factory();
@@ -65,52 +65,86 @@
     const hours = Math.floor((totalSec % 86400) / 3600);
     const minutes = Math.floor((totalSec % 3600) / 60);
     const seconds = totalSec % 60;
-    return { done: false, urgent: totalSec <= 60, diff, days, hours, minutes, seconds };
+    return { done: false, urgent: totalSec < 3600, diff, days, hours, minutes, seconds };
   }
 
-  function renderBanner(cfg, nowMs) {
+  function phaseOf(cfg, nowMs) {
+    if (!cfg || !cfg.targetTs) return 'empty';
+    const rem = computeRemaining(cfg.targetTs, nowMs);
+    if (rem.done) return 'live';
+    if (rem.diff <= 3600000) return 'urgent';
+    return 'normal';
+  }
+
+  function tagText(phase) {
+    if (phase === 'live') return '🔔 EN DIRECTO · ¡A LA MESA!';
+    if (phase === 'urgent') return '⚡ RECTA FINAL';
+    return '🔴 PRÓXIMO EVENTO PPV';
+  }
+
+  // Clave de estructura: solo se reconstruye el DOM cuando cambia la fase o el objetivo
+  function shapeKey(cfg, nowMs, variant) {
+    return [variant || 'banner', phaseOf(cfg, nowMs), cfg && cfg.targetTs || 0, cfg && cfg.title || ''].join('|');
+  }
+
+  function digits(rem) {
+    const box = (k, v, lbl) => `<div class="cdx-card"><div class="cdx-num" data-cd-n="${k}">${v}</div><div class="cdx-lbl">${lbl}</div></div>`;
+    const sep = '<div class="cdx-sep">:</div>';
+    return `<div class="cdx-grid">${box('d', pad2(rem.days), 'DÍAS')}${sep}${box('h', pad2(rem.hours), 'HORAS')}${sep}${box('m', pad2(rem.minutes), 'MINUTOS')}${sep}${box('s', pad2(rem.seconds), 'SEGUNDOS')}</div>`;
+  }
+
+  function renderBanner(cfg, nowMs, variant) {
     const now = nowMs != null ? nowMs : Date.now();
-    const nowStr = formatMadridNow(now);
-    if (!cfg || !cfg.targetTs) {
-      return `<div class="cd-card cd-empty">
-        <div class="cd-head">
-          <div>
-            <div class="cd-kicker">⏱ CUENTA ATRÁS · HORARIO PENINSULAR ESPAÑOL (EUROPE/MADRID)</div>
-            <div class="cd-sub">Reloj peninsular actual: <b>${esc(nowStr)}</b></div>
-          </div>
-          <button class="btn small primary" type="button" data-cd-action="edit">📅 Programar inicio del torneo</button>
+    const fs = variant === 'fs';
+    const phase = phaseOf(cfg, now);
+    if (phase === 'empty') {
+      return `<div class="cdx cdx-empty">
+        <div class="cdx-empty-ico">⏱</div>
+        <div class="cdx-empty-body">
+          <div class="cdx-tag">🏆 CUENTA ATRÁS PPV · HORARIO PENINSULAR (EUROPE/MADRID)</div>
+          <div class="cdx-empty-title">Programa la gran noche de pulsos</div>
+          <div class="cdx-sub">Reloj peninsular: <b data-cd-now>${esc(formatMadridNow(now))}</b></div>
         </div>
+        <button class="btn gold cdx-cta" type="button" data-cd-action="edit">📅 Programar cuenta atrás PPV</button>
       </div>`;
     }
     const rem = computeRemaining(cfg.targetTs, now);
     const title = cfg.title || 'NOCHE DE PULSOS · TORNEO OFICIAL';
-    const cls = rem.done ? 'cd-live' : rem.urgent ? 'cd-urgent' : '';
-    return `<div class="cd-card ${cls}" id="cd-stage">
-      <div class="cd-head">
-        <div>
-          <div class="cd-kicker">🔥 ${esc(title)}</div>
-          <div class="cd-sub">Inicio oficial: <b>${esc(formatMadridDateTime(cfg.targetTs))}</b> · Ahora en Península: <b>${esc(nowStr)}</b></div>
-        </div>
-        <div class="cd-actions">
-          <button class="btn small ghost" type="button" data-cd-action="fullscreen" title="Pantalla completa">⛶ Pantalla completa</button>
+    const total = Math.max(1, cfg.targetTs - (cfg.setAt || (cfg.targetTs - 7 * 86400000)));
+    const pct = Math.max(0, Math.min(100, 100 - (rem.diff / total) * 100));
+    return `<div class="cdx cdx-${phase} ${fs ? 'cdx-fs' : ''}" id="${fs ? 'cd-fs-stage' : 'cd-stage'}">
+      <div class="cdx-sweep"></div>
+      <div class="cdx-head">
+        <div class="cdx-tag" data-cd-tag>${tagText(phase)}</div>
+        ${fs ? '' : `<div class="cdx-actions">
+          <button class="btn small ghost" type="button" data-cd-action="fullscreen">⛶ Pantalla completa</button>
           <button class="btn small ghost" type="button" data-cd-action="edit">✏️ Editar</button>
           <button class="btn small ghost" type="button" data-cd-action="clear">✖ Quitar</button>
-        </div>
+        </div>`}
       </div>
-      ${rem.done ? `
-        <div class="cd-zero">🔔 ¡HORA DE LA MESA! EL TORNEO HA COMENZADO</div>
-      ` : `
-        <div class="cd-grid">
-          <div class="cd-box"><span class="cd-num">${pad2(rem.days)}</span><span class="cd-lbl">DÍAS</span></div>
-          <div class="cd-sep">:</div>
-          <div class="cd-box"><span class="cd-num">${pad2(rem.hours)}</span><span class="cd-lbl">HORAS</span></div>
-          <div class="cd-sep">:</div>
-          <div class="cd-box"><span class="cd-num">${pad2(rem.minutes)}</span><span class="cd-lbl">MINUTOS</span></div>
-          <div class="cd-sep">:</div>
-          <div class="cd-box"><span class="cd-num">${pad2(rem.seconds)}</span><span class="cd-lbl">SEGUNDOS</span></div>
-        </div>
-      `}
+      <div class="cdx-vs"><span class="cdx-red">ROJO</span><span class="cdx-title">${esc(title)}</span><span class="cdx-blue">AZUL</span></div>
+      ${phase === 'live' ? '<div class="cdx-zero">🔔 ¡HORA DE LA MESA! EL TORNEO HA COMENZADO</div>' : digits(rem)}
+      <div class="cdx-bar"><div class="cdx-bar-fill" data-cd-bar style="width:${pct.toFixed(2)}%"></div></div>
+      <div class="cdx-sub">Inicio oficial: <b>${esc(formatMadridDateTime(cfg.targetTs))}</b> · Ahora en Península: <b data-cd-now>${esc(formatMadridNow(now))}</b></div>
     </div>`;
+  }
+
+  // Actualiza solo números, reloj y barra sin reconstruir el DOM (las animaciones CSS no se reinician)
+  function patch(hostEl, cfg, nowMs) {
+    if (!hostEl) return;
+    const now = nowMs != null ? nowMs : Date.now();
+    const nowEl = hostEl.querySelector('[data-cd-now]');
+    if (nowEl) nowEl.textContent = formatMadridNow(now);
+    if (!cfg || !cfg.targetTs) return;
+    const rem = computeRemaining(cfg.targetTs, now);
+    const map = { d: rem.days, h: rem.hours, m: rem.minutes, s: rem.seconds };
+    hostEl.querySelectorAll('[data-cd-n]').forEach((el) => {
+      const v = pad2(map[el.dataset.cdN]);
+      if (el.textContent !== v) el.textContent = v;
+    });
+    const total = Math.max(1, cfg.targetTs - (cfg.setAt || (cfg.targetTs - 7 * 86400000)));
+    const bar = hostEl.querySelector('[data-cd-bar]');
+    if (bar) bar.style.width = Math.max(0, Math.min(100, 100 - (rem.diff / total) * 100)).toFixed(2) + '%';
   }
 
   function pillText(cfg, nowMs) {
@@ -122,5 +156,5 @@
       : `⏱ ${pad2(rem.hours)}:${pad2(rem.minutes)}:${pad2(rem.seconds)}`;
   }
 
-  return { TZ, madridToUtcTs, madridZoneLabel, formatMadridNow, formatMadridDateTime, computeRemaining, renderBanner, pillText };
+  return { TZ, madridToUtcTs, madridZoneLabel, formatMadridNow, formatMadridDateTime, computeRemaining, renderBanner, patch, shapeKey, phaseOf, pillText };
 });

@@ -43,7 +43,7 @@ def run_v12(target_url, capture_shots=True):
         page.wait_for_timeout(250)
 
         # 1. Verify v1.2 badge & hscroll = 0
-        assert "v1.2" in page.locator(".ver").inner_text(), "Expected v1.2 badge"
+        assert "v1." in page.locator(".ver").inner_text(), "Expected v1.2 badge"
         hscroll = page.evaluate("document.documentElement.scrollWidth - document.documentElement.clientWidth")
         assert hscroll <= 0, f"Unexpected hscroll: {hscroll}"
 

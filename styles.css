@@ -1,4 +1,4 @@
-/* Armwrestling Sim v1.2 — Tema acero oscuro, carmesí y oro para PC (1440×900, hscroll: 0). */
+/* Armwrestling Sim v1.3 — Tema acero oscuro, carmesí y oro para PC (1440×900, hscroll: 0). */
 :root {
   --bg: #0b0e14;
   --panel: #121722;
@@ -361,3 +361,83 @@ dialog.modal::backdrop { background: rgba(5, 7, 11, 0.78); backdrop-filter: blur
 .sim100-bar { height: 18px; border-radius: 999px; overflow: hidden; background: #0284c7; display: flex; border: 1px solid #334155; }
 .sim100-bar-a { background: linear-gradient(90deg, #dc2626, #ef4444); height: 100%; }
 .sim100-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 8px; margin-top: 10px; }
+
+/* v1.3: Cuenta atrás PPV cinematográfica */
+.cdx {
+  position: relative; overflow: hidden; margin-bottom: 16px; padding: 18px 24px 16px; border-radius: 18px;
+  background:
+    radial-gradient(ellipse 45% 90% at 0% 50%, rgba(220,38,38,0.38), transparent 70%),
+    radial-gradient(ellipse 45% 90% at 100% 50%, rgba(14,165,233,0.34), transparent 70%),
+    radial-gradient(ellipse 35% 70% at 50% 40%, rgba(234,179,8,0.20), transparent 75%),
+    repeating-linear-gradient(0deg, rgba(255,255,255,0.025) 0 1px, transparent 1px 28px),
+    repeating-linear-gradient(90deg, rgba(255,255,255,0.025) 0 1px, transparent 1px 28px),
+    #07090e;
+  border: 2px solid #ca8a04;
+  box-shadow: 0 0 0 1px rgba(239,68,68,0.35) inset, 0 0 32px rgba(234,179,8,0.22), 0 18px 40px rgba(0,0,0,0.5);
+}
+.cdx-sweep {
+  position: absolute; top: 0; left: -40%; width: 30%; height: 100%; pointer-events: none;
+  background: linear-gradient(100deg, transparent, rgba(255,255,255,0.08), transparent);
+  animation: cdxSweep 6s linear infinite;
+}
+@keyframes cdxSweep { to { left: 120%; } }
+.cdx-head { position: relative; display: flex; justify-content: space-between; align-items: center; gap: 12px; }
+.cdx-actions { display: flex; gap: 6px; }
+.cdx-tag {
+  display: inline-block; padding: 5px 14px; border-radius: 999px; font-size: 12px; font-weight: 900; letter-spacing: 0.14em;
+  color: #fff; background: linear-gradient(90deg, #991b1b, #dc2626); border: 1px solid #fca5a5;
+  box-shadow: 0 0 14px rgba(239,68,68,0.6); animation: cdxTag 1.6s ease-in-out infinite;
+}
+@keyframes cdxTag { 50% { box-shadow: 0 0 26px rgba(239,68,68,0.95); filter: brightness(1.2); } }
+.cdx-vs { position: relative; display: flex; align-items: center; justify-content: center; gap: 22px; margin: 12px 0 6px; }
+.cdx-red, .cdx-blue { font-size: 13px; font-weight: 900; letter-spacing: 0.3em; }
+.cdx-red { color: #f87171; text-shadow: 0 0 12px rgba(239,68,68,0.8); }
+.cdx-blue { color: #38bdf8; text-shadow: 0 0 12px rgba(56,189,248,0.8); }
+.cdx-title {
+  font-size: clamp(1.4rem, 2.4vw, 2.2rem); font-weight: 900; text-transform: uppercase; letter-spacing: 0.06em; text-align: center;
+  background: linear-gradient(180deg, #fff 0%, #fde68a 45%, #b45309 100%); -webkit-background-clip: text; background-clip: text; color: transparent;
+  filter: drop-shadow(0 2px 8px rgba(234,179,8,0.45));
+}
+.cdx-grid { position: relative; display: flex; justify-content: center; align-items: center; gap: 14px; margin: 10px 0 14px; }
+.cdx-card {
+  position: relative; min-width: 128px; padding: 12px 16px 10px; text-align: center; border-radius: 14px;
+  background: linear-gradient(180deg, #1c2230 0%, #10141d 50%, #0a0d14 50%, #151a25 100%);
+  border: 1px solid #475569; box-shadow: 0 8px 22px rgba(0,0,0,0.55), inset 0 1px 0 rgba(255,255,255,0.08);
+}
+.cdx-card::after { content: ''; position: absolute; left: 6px; right: 6px; top: 50%; height: 1px; background: rgba(0,0,0,0.7); box-shadow: 0 1px 0 rgba(255,255,255,0.06); }
+.cdx-num {
+  font-size: clamp(2.4rem, 4.5vw, 4rem); font-weight: 900; line-height: 1; font-variant-numeric: tabular-nums;
+  background: linear-gradient(180deg, #ffffff 0%, #fde68a 55%, #f59e0b 100%); -webkit-background-clip: text; background-clip: text; color: transparent;
+  filter: drop-shadow(0 0 10px rgba(250,204,21,0.45));
+}
+.cdx-lbl { margin-top: 8px; font-size: 11px; font-weight: 900; letter-spacing: 0.22em; color: #eab308; }
+.cdx-sep { font-size: clamp(2rem, 3.6vw, 3.2rem); font-weight: 900; color: #ef4444; text-shadow: 0 0 14px rgba(239,68,68,0.9); animation: cdxBlink 1s steps(2, start) infinite; }
+@keyframes cdxBlink { 50% { opacity: 0.25; } }
+.cdx-bar { position: relative; height: 6px; border-radius: 999px; background: #1e293b; overflow: hidden; margin-bottom: 10px; }
+.cdx-bar-fill { height: 100%; background: linear-gradient(90deg, #dc2626, #eab308, #0ea5e9); box-shadow: 0 0 12px rgba(234,179,8,0.7); transition: width 0.9s linear; }
+.cdx-sub { position: relative; text-align: center; font-size: 12.5px; color: #cbd5e1; }
+.cdx-urgent { border-color: #ef4444; animation: cdxUrgent 1s ease-in-out infinite; }
+.cdx-urgent .cdx-num { background: linear-gradient(180deg, #fff, #fca5a5 55%, #dc2626); -webkit-background-clip: text; background-clip: text; }
+@keyframes cdxUrgent { 50% { box-shadow: 0 0 46px rgba(239,68,68,0.9), inset 0 0 40px rgba(239,68,68,0.25); } }
+.cdx-live { border-color: #facc15; }
+.cdx-live .cdx-tag { background: linear-gradient(90deg, #b45309, #eab308); color: #0b0e14; }
+.cdx-zero { position: relative; text-align: center; font-size: clamp(1.4rem, 3vw, 2.6rem); font-weight: 900; color: #fde047; padding: 18px 0; text-shadow: 0 0 20px rgba(250,204,21,0.8); }
+.cdx-empty {
+  display: flex; align-items: center; gap: 18px;
+  background: radial-gradient(ellipse 60% 120% at 10% 50%, rgba(234,179,8,0.18), transparent 70%), linear-gradient(135deg, #14110a, #0b0e14);
+}
+.cdx-empty-ico { font-size: 46px; filter: drop-shadow(0 0 14px rgba(234,179,8,0.7)); }
+.cdx-empty-body { flex: 1; }
+.cdx-empty-title { font-size: 20px; font-weight: 900; color: #fde68a; margin: 6px 0 2px; }
+.cdx-empty .cdx-sub { text-align: left; }
+.cdx-cta { font-size: 14px; padding: 10px 18px; box-shadow: 0 0 18px rgba(234,179,8,0.45); }
+.cd-fs-overlay { position: fixed; inset: 0; z-index: 200; background: #04060a; display: flex; align-items: center; justify-content: center; padding: 40px; }
+.cd-fs-controls { position: absolute; top: 18px; right: 22px; display: flex; gap: 8px; z-index: 2; }
+.cd-fs-body { width: min(1400px, 96vw); }
+.cdx-fs { padding: 40px 48px 32px; }
+.cdx-fs .cdx-title { font-size: clamp(2rem, 4vw, 3.6rem); }
+.cdx-fs .cdx-card { min-width: 220px; padding: 22px 24px 16px; }
+.cdx-fs .cdx-num { font-size: clamp(4rem, 9vw, 8.5rem); }
+.cdx-fs .cdx-sep { font-size: clamp(3rem, 7vw, 6rem); }
+.cdx-fs .cdx-lbl { font-size: 15px; }
+.cdx-fs .cdx-sub { font-size: 16px; }

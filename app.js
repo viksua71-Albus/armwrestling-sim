@@ -142,6 +142,17 @@
     return changed.length;
   }
 
+  function openCdOverlay() {
+    const ov = $('#cd-fs-overlay');
+    ov.classList.remove('hidden');
+    $('#cd-fs-body').dataset.cdKey = '';
+    renderCountdownUI();
+  }
+  function closeCdOverlay() {
+    $('#cd-fs-overlay').classList.add('hidden');
+    if (document.fullscreenElement && document.exitFullscreen) document.exitFullscreen().catch(() => {});
+  }
+
   // ==================== NAVEGACIÓN ====================
   function setView(v) {
     state.view = v;
@@ -654,7 +665,18 @@
   // ==================== TORNEO ====================
   function renderCountdownUI() {
     const host = $('#countdown-host');
-    if (host) host.innerHTML = CD.renderBanner(state.countdown);
+    const nowMs = Date.now();
+    if (host) {
+      const k = CD.shapeKey(state.countdown, nowMs, 'banner');
+      if (host.dataset.cdKey !== k) { host.innerHTML = CD.renderBanner(state.countdown, nowMs); host.dataset.cdKey = k; }
+      else CD.patch(host, state.countdown, nowMs);
+    }
+    const fsHost = $('#cd-fs-body');
+    if (fsHost && !$('#cd-fs-overlay').classList.contains('hidden')) {
+      const k2 = CD.shapeKey(state.countdown, nowMs, 'fs');
+      if (fsHost.dataset.cdKey !== k2) { fsHost.innerHTML = CD.renderBanner(state.countdown, nowMs, 'fs'); fsHost.dataset.cdKey = k2; }
+      else CD.patch(fsHost, state.countdown, nowMs);
+    }
     const pill = $('#btn-cd-pill');
     if (state.countdown && state.countdown.targetTs) {
       pill.textContent = CD.pillText(state.countdown);
@@ -1414,17 +1436,24 @@
         await saveMetaAll();
         renderCountdownUI();
       } else if (act === 'fullscreen') {
-        const el = $('#cd-stage');
-        if (el && el.requestFullscreen) el.requestFullscreen().catch(() => {});
+        openCdOverlay();
       }
     });
 
+    $('#btn-cd-fs-close').addEventListener('click', closeCdOverlay);
+    $('#btn-cd-fs-real').addEventListener('click', () => {
+      const ov = $('#cd-fs-overlay');
+      if (ov.requestFullscreen) ov.requestFullscreen().catch(() => {});
+    });
+    document.addEventListener('keydown', (ev) => {
+      if (ev.key === 'Escape' && !$('#cd-fs-overlay').classList.contains('hidden')) closeCdOverlay();
+    });
     $('#btn-cd-cancel').addEventListener('click', () => $('#dlg-countdown').close());
     $('#btn-cd-save').addEventListener('click', async () => {
       const date = $('#cd-in-date').value, time = $('#cd-in-time').value;
       const ts = CD.madridToUtcTs(date, time);
       if (!ts) { alert('Introduce una fecha y hora válidas.'); return; }
-      state.countdown = { date, time, targetTs: ts, title: ($('#cd-in-title').value || '').trim() || 'NOCHE DE PULSOS · TORNEO OFICIAL' };
+      state.countdown = { date, time, targetTs: ts, setAt: Date.now(), title: ($('#cd-in-title').value || '').trim() || 'NOCHE DE PULSOS · TORNEO OFICIAL' };
       state.cdBellRungFor = null;
       await saveMetaAll();
       $('#dlg-countdown').close();
