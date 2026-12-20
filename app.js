@@ -198,8 +198,8 @@
     selA.innerHTML = optsHtml;
     selB.innerHTML = optsHtml;
     if (prevA && list.some((p) => p.id === prevA)) selA.value = prevA;
-    if (prevB && list.some((p) => p.id === prevB)) selB.value = prevB;
-    else if (list.length >= 2) selB.value = list[1].id;
+    if (prevB && prevB !== selA.value && list.some((p) => p.id === prevB)) selB.value = prevB;
+    else if (list.length >= 2) selB.value = (list.find((p) => p.id !== selA.value) || list[1]).id;
     updateAnthroPreview();
   }
 
@@ -261,6 +261,8 @@
       ts: res.ts,
       nameA: profA.name,
       nameB: profB.name,
+      fighterA: profA,
+      fighterB: profB,
       winnerName: s.winnerName,
       scores: s.scores.slice(),
       method: s.method,
