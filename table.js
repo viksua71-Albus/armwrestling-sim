@@ -190,11 +190,24 @@
       <line x1="0" y1="-26" x2="0" y2="-38"/>
     </g>` : '';
 
-    // Correa oficial atada a las muñecas
-    const strapHtml = strapped ? `<g transform="translate(${hx.toFixed(1)}, ${hy.toFixed(1)}) rotate(${(angle * 0.72).toFixed(1)})">
-      <rect x="-26" y="-8" width="52" height="9" rx="3" fill="#eab308" stroke="#111827" stroke-width="1.8"/>
-      <rect x="-22" y="4" width="44" height="7" rx="2.5" fill="#f59e0b" stroke="#111827" stroke-width="1.5"/>
-      <rect x="-6" y="-10" width="12" height="13" rx="2" fill="#e2e8f0" stroke="#0f172a" stroke-width="1.5"/>
+    // Correa oficial WAF (Strap Match) envolviendo y atando ambas muñecas/manos, rotando pegada al ángulo
+    const strapHighTension = Math.abs(angle) >= 35 || tension >= 75;
+    const strapHtml = strapped ? `<g id="svg-strap-group" class="strap-group" transform="translate(${hx.toFixed(1)}, ${hy.toFixed(1)}) rotate(${(angle * 0.85).toFixed(1)})">
+      ${strapHighTension ? '<ellipse cx="0" cy="0" rx="38" ry="22" fill="none" stroke="#facc15" stroke-width="2" stroke-dasharray="5 3" opacity="0.72"/>' : ''}
+      <!-- Banda superior (envuelve muñecas entrelazadas) -->
+      <rect x="-32" y="-11" width="64" height="10" rx="3.5" fill="#0f172a" stroke="#eab308" stroke-width="1.8"/>
+      <line x1="-29" y1="-6" x2="29" y2="-6" stroke="#dc2626" stroke-width="2.4" stroke-dasharray="6 3"/>
+      <!-- Banda inferior cruzada -->
+      <rect x="-28" y="3" width="56" height="9" rx="3" fill="#111827" stroke="#eab308" stroke-width="1.6"/>
+      <line x1="-25" y1="7.5" x2="25" y2="7.5" stroke="#f59e0b" stroke-width="2" stroke-dasharray="5 3"/>
+      <!-- Lazo lateral de sujeción -->
+      <path d="M -27 -10 Q -36 0 -26 11 M 27 -10 Q 36 0 26 11" fill="none" stroke="#eab308" stroke-width="2.4" stroke-linecap="round"/>
+      <!-- Hebilla metálica oficial -->
+      <g class="strap-buckle">
+        <rect x="-8" y="-13" width="16" height="18" rx="3" fill="#e2e8f0" stroke="#0f172a" stroke-width="1.8"/>
+        <rect x="-4.5" y="-9.5" width="9" height="11" rx="1.5" fill="#334155"/>
+        <line x1="0" y1="-12" x2="0" y2="4" stroke="#f8fafc" stroke-width="2"/>
+      </g>
     </g>` : '';
 
     // Cuerpo + cabeza + brazo superior de un competidor
@@ -337,6 +350,7 @@
 
 
       <!-- Protocolo oficial del árbitro (Grip / Ready / Go / Salida en falso) -->
+      ${refPhase === 'ref_grip' ? `<g transform="translate(460, 128)"><rect x="-205" y="-24" width="410" height="48" rx="12" fill="rgba(120,53,15,0.96)" stroke="#facc15" stroke-width="2.8"/><text x="0" y="7" fill="#fef08a" font-size="16" font-weight="900" text-anchor="middle" letter-spacing="0.08em">⚖️ REFEREE'S GRIP · NO MOVERSE</text></g>` : ''}
       ${refPhase === 'grip' ? `<g transform="translate(460, 128)"><rect x="-152" y="-22" width="304" height="44" rx="12" fill="rgba(15,23,42,0.92)" stroke="#eab308" stroke-width="2.2"/><text x="0" y="6" fill="#fde047" font-size="16" font-weight="900" text-anchor="middle" letter-spacing="0.08em">🤝 GRIP · CUADRANDO AGARRE</text></g>` : ''}
       ${refPhase === 'ready' ? `<g transform="translate(460, 128)"><rect x="-118" y="-24" width="236" height="48" rx="12" fill="rgba(120,53,15,0.94)" stroke="#f59e0b" stroke-width="2.6"/><text x="0" y="7" fill="#fef08a" font-size="20" font-weight="900" text-anchor="middle" letter-spacing="0.14em">✋ READY…</text></g>` : ''}
       ${refPhase === 'go' ? `<g transform="translate(460, 128)"><rect x="-102" y="-26" width="204" height="52" rx="14" fill="rgba(185,28,28,0.95)" stroke="#fef08a" stroke-width="3"/><text x="0" y="9" fill="#ffffff" font-size="24" font-weight="900" text-anchor="middle" letter-spacing="0.14em">💥 ¡GO!</text></g>` : ''}

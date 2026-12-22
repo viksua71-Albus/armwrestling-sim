@@ -178,7 +178,8 @@
       grip: +$('#f-grip').value,
       tendon: +$('#f-tendon').value,
       exp: +$('#f-exp').value,
-      dom: $('#f-dom').value
+      dom: $('#f-dom').value,
+      domArm: $('#f-dom').value
     };
     const f = SIM.normalize(raw);
     const st = SIM.STYLES[f.preferredStyle];
@@ -273,7 +274,7 @@
     $('#f-height').value = p.height || 180;
     $('#f-weight').value = p.weight || 85;
     $('#f-bf').value = p.bodyFat != null ? p.bodyFat : 17;
-    $('#f-dom').value = p.dom || 'D';
+    $('#f-dom').value = p.domArm || p.dom || 'D';
     $('#f-grip').value = p.grip != null ? p.grip : 6;
     $('#f-tendon').value = p.tendon != null ? p.tendon : 6;
     $('#f-exp').value = p.exp != null ? p.exp : 3;
@@ -317,7 +318,7 @@
 
     // Si es combate de torneo
     if (isTourney && state.tourney) {
-      const stats = HOF.matchStats(res);
+      const stats = Object.assign({}, HOF.matchStats(res), { flashPinCount: s.flashPinCount || 0 });
       TRN.recordResult(state.tourney, opts.tourneyMatchId, s.winner, s.scores, s.method, stats);
       if (state.tourney.done && !state.tourney.recordedInHof) {
         state.tourney.recordedInHof = true;
@@ -353,10 +354,10 @@
     const scores = [0, 0];
     const pushRefSequence = (r, isRegrip) => {
       flat.push({
-        kind: 'ref_grip', refPhase: 'grip', round: r.round, styles: r.styles, angle: 0, strapped: false, tension: 24,
+        kind: 'ref_grip', refPhase: isRegrip ? 'ref_grip' : 'grip', round: r.round, styles: r.styles, angle: 0, strapped: false, tension: 24,
         foulBy: -1, pinWinner: -1, maneuver: null, scores: scores.slice(), roundTrace: [],
         text: isRegrip
-          ? `🤝 GRIP (Reinicio) — El árbitro vuelve a cuadrar muñecas y pulgares en el centro.`
+          ? `⚖️ REFEREE'S GRIP — El árbitro impone el agarre oficial tras la infracción. ¡Prohibido moverse hasta el ¡GO!!`
           : `Ronda ${r.round} · 🤝 GRIP — ${res.fighters[0].name} (${SIM.STYLES[r.styles[0]].icon} ${SIM.STYLES[r.styles[0]].label}) vs ${res.fighters[1].name} (${SIM.STYLES[r.styles[1]].icon} ${SIM.STYLES[r.styles[1]].label}). Cuadrando muñecas y pulgares.`
       });
       flat.push({
@@ -381,7 +382,36 @@
       }
       const trace = [];
       pushRefSequence(r, false);
+      const pushMedCheckStages = (mc, lastAngle, lastStrapped, isTkoStop, tkoNote) => {
+        for (let stg = 0; stg <= 3; stg++) {
+          if (stg === 3 && isTkoStop) scores[r.winner]++;
+          let txt = `🩺 Médico de mesa evaluando el brazo de ${mc.fighterName}… Revisión médica en curso (sin veredicto aún).`;
+          if (stg === 1) txt = `🩺 Control 1/3 (${mc.fighterName}): ${mc.checks[0].label} — ${mc.checks[0].value}/100. Revisión en curso…`;
+          else if (stg === 2) txt = `🩺 Control 2/3 (${mc.fighterName}): ${mc.checks[1].label} — ${mc.checks[1].value}/100. Evaluando húmero…`;
+          else if (stg === 3) {
+            txt = mc.verdict === 'tko'
+              ? (tkoNote || `⛔ PARADA MÉDICA (TKO): El médico detiene el combate por riesgo en el brazo de ${mc.fighterName}.`)
+              : `✅ Veredicto médico (${mc.fighterName}): Apto para continuar a la siguiente ronda.`;
+          }
+          flat.push({
+            kind: 'med_check', refPhase: null, round: r.round, styles: r.styles,
+            angle: lastAngle, strapped: lastStrapped, tension: 20,
+            foulBy: -1, pinWinner: -1, maneuver: null,
+            medCheck: mc, medStage: stg,
+            scores: scores.slice(),
+            roundTrace: trace.slice(),
+            isRoundEnd: stg === 3 && isTkoStop,
+            text: txt
+          });
+        }
+      };
+
       r.steps.forEach((st) => {
+        if (st.event === 'medical_stop' && r.medCheck && r.medCheck.verdict === 'tko') {
+          // Cero spoilers: primero los 3 controles médicos sin revelar el TKO hasta el último instante
+          pushMedCheckStages(r.medCheck, st.angle, st.strapped, true, st.note);
+          return;
+        }
         const isEnd = st.event === 'pin' || st.event === 'foul_loss' || st.event === 'medical_stop';
         if (isEnd) scores[r.winner]++;
         trace.push({
@@ -403,6 +433,10 @@
           pushRefSequence(r, true);
         }
       });
+
+      if (r.medCheck && r.medCheck.verdict === 'fit') {
+        pushMedCheckStages(r.medCheck, 0, false, false, null);
+      }
     });
     return flat;
   }
@@ -607,6 +641,36 @@
       strip.classList.add('hidden');
     }
 
+    // Revisión médica en vivo sin spoilers (3 controles paso a paso)
+    const mcPanel = $('#med-check-panel');
+    if (mcPanel) {
+      if (cur.kind === 'med_check' && cur.medCheck) {
+        const mc = cur.medCheck;
+        const stg = cur.medStage || 0;
+        const rowsHtml = mc.checks.map((ck, idx) => {
+          const revealed = stg >= idx + 1;
+          const ico = !revealed ? '⏳' : ck.ok ? '✅' : '⛔';
+          const statusTxt = !revealed ? 'Evaluando…' : `${ck.value}/100 · ${ck.ok ? 'Estable' : 'Riesgo crítico'}`;
+          const cls = !revealed ? 'pending' : ck.ok ? 'ok' : 'danger';
+          return `<div class="mc-row ${cls}"><span>${ico} ${esc(ck.label)}</span><b>${statusTxt}</b></div>`;
+        }).join('');
+        const verdictHtml = stg < 3
+          ? '<div class="mc-verdict pending">⏳ Revisión médica en curso… (sin veredicto aún)</div>'
+          : (mc.verdict === 'tko'
+            ? '<div class="mc-verdict danger">⛔ Parada médica · TKO oficial</div>'
+            : '<div class="mc-verdict ok">✅ Apto para seguir en la mesa</div>');
+        mcPanel.innerHTML = `
+          <div class="mc-head"><span>🩺 MÉDICO DE MESA EN DIRECTO</span><b>Evaluando a ${esc(mc.fighterName)}</b></div>
+          <div class="mc-rows">${rowsHtml}</div>
+          ${verdictHtml}
+        `;
+        mcPanel.classList.remove('hidden');
+      } else {
+        mcPanel.classList.add('hidden');
+        mcPanel.innerHTML = '';
+      }
+    }
+
     // Aviso de descanso entre rondas en Supermatch
     const restBar = $('#sm-rest-bar');
     if (cur.kind === 'rest') {
@@ -701,7 +765,8 @@
     am.stepPtr++;
     const cur = am.flatSteps[am.stepPtr];
     if (cur) {
-      if (cur.kind === 'ref_grip') AUDIO.chalkGrip();
+      if (cur.kind === 'ref_grip_imposed') { AUDIO.whistle(); AUDIO.chalkGrip(); }
+      else if (cur.kind === 'ref_grip') AUDIO.chalkGrip();
       else if (cur.kind === 'ref_ready') AUDIO.readyTone();
       else if (cur.kind === 'ref_go') AUDIO.goHit();
       else if (cur.kind === 'round_start') AUDIO.readyGo();
@@ -909,7 +974,7 @@
       });
     }
 
-    const fmtLabel = t.format === 'double' ? '🏆 Doble eliminación oficial (WAF)' : '⚡ Eliminación directa';
+    const fmtLabel = t.format === 'league' ? '🏅 Liga (todos contra todos + Playoffs Top 4)' : t.format === 'double' ? '🏆 Doble eliminación oficial (WAF)' : '⚡ Eliminación directa';
     const armLabel = t.arm === 'I' ? '💪 Brazo izquierdo' : '💪 Brazo derecho';
     const playable = TRN.playableMatches(t);
 
@@ -954,6 +1019,72 @@
     const lRounds = (t.losers || []).map((r, idx) => ({ r, idx })).filter(({ idx }) => !state.finalPhaseOnly || idx >= Math.max(0, t.losers.length - 2));
 
     let bracketsHtml = '';
+    if (t.format === 'league') {
+      const standings = TRN.computeLeagueStandings(t);
+      const regPending = (t.leagueRounds || []).some((r) => r.some((m) => !m.done));
+      bracketsHtml += `<div class="bracket-section">
+        <div class="bracket-section-title win">
+          <span>🏅 Clasificación General de la Liga · Top 4 clasifican a Playoffs</span>
+          <span>3 pts victoria · +1 pt bonus (Flash Pin o barrida limpia)</span>
+        </div>
+        <div class="league-table-wrap">
+          <table class="league-table">
+            <thead>
+              <tr><th>Pos</th><th>Competidor</th><th>PJ</th><th>V</th><th>D</th><th>FP</th><th>Dif. rondas</th><th>Pts</th></tr>
+            </thead>
+            <tbody>
+              ${standings.map((row, idx) => {
+                const top4 = idx < 4;
+                const hlRow = hlIds && hlIds.has(row.id);
+                return `<tr class="${top4 ? 'league-top4' : ''} ${hlRow ? 'hl-path' : ''}">
+                  <td><b>${idx + 1}º</b>${top4 ? ' <span class="badge ok" style="font-size:10px">PO</span>' : ''}</td>
+                  <td><button type="button" class="link-fighter" data-profile-name="${esc(row.name)}">${esc(row.name)}</button></td>
+                  <td>${row.pj}</td><td>${row.v}</td><td>${row.d}</td><td>${row.fp}</td>
+                  <td>${row.diff > 0 ? '+' + row.diff : row.diff}</td>
+                  <td><b style="color:#fde047">${row.pts}</b></td>
+                </tr>`;
+              }).join('')}
+            </tbody>
+          </table>
+        </div>
+      </div>`;
+
+      if (!state.finalPhaseOnly) {
+        bracketsHtml += `<div class="bracket-section">
+          <div class="bracket-section-title los">
+            <span>📅 Fase Regular · Jornadas (${(t.leagueRounds || []).length} jornadas)</span>
+            ${regPending ? '<button id="btn-sim-regular" class="btn small gold" type="button">⚡ Simular fase regular → Playoffs</button>' : '<span class="badge ok">✅ Fase regular completada</span>'}
+          </div>
+          <div class="bracket-scroll"><div class="bracket-rounds">
+            ${(t.leagueRounds || []).map((r, rIdx) => `<div class="bracket-col">
+              <div class="bracket-col-head">Jornada ${rIdx + 1}</div>
+              ${r.map((m) => renderMatchCard(t, m, hlIds)).join('')}
+            </div>`).join('')}
+          </div></div>
+        </div>`;
+      }
+
+      if (t.playoffs) {
+        bracketsHtml += `<div class="bracket-section">
+          <div class="bracket-section-title fin">
+            <span>🔥 Playoffs Top 4 (1.º vs 4.º · 2.º vs 3.º → Final y 3.º puesto)</span>
+            <span>${t.playoffs.active ? 'En juego (Bo5)' : 'Se desbloquean al cerrar la fase regular'}</span>
+          </div>
+          ${t.playoffs.active ? `<div class="bracket-rounds">
+            <div class="bracket-col">
+              <div class="bracket-col-head">Semifinales (Bo5)</div>
+              ${renderMatchCard(t, t.playoffs.sf[0], hlIds)}
+              ${renderMatchCard(t, t.playoffs.sf[1], hlIds)}
+            </div>
+            <div class="bracket-col">
+              <div class="bracket-col-head">Final y Bronce</div>
+              ${renderMatchCard(t, t.playoffs.final, hlIds)}
+              ${renderMatchCard(t, t.playoffs.thirdPlace, hlIds)}
+            </div>
+          </div>` : '<p class="muted" style="margin:8px 0">Completa todas las jornadas de la fase regular para cruzar a los 4 primeros clasificados.</p>'}
+        </div>`;
+      }
+    } else {
     // Cuadro de Ganadores
     bracketsHtml += `<div class="bracket-section">
       <div class="bracket-section-title win"><span>${t.format === 'double' ? '🏆 Cuadro de Ganadores (Invictos)' : '⚡ Cuadro Principal'}</span><span>${t.participantIds.length} competidores</span></div>
@@ -994,6 +1125,8 @@
       </div>`;
     }
 
+    }
+
     wrap.innerHTML = `
       ${postHtml}
       <div class="card">
@@ -1027,7 +1160,7 @@
       else eligible.push(p);
     });
 
-    const minReq = opts.format === 'double' ? 3 : 2;
+    const minReq = opts.format === 'league' ? 4 : opts.format === 'double' ? 3 : 2;
     if (eligible.length < minReq) {
       const msg = `Se necesitan al menos ${minReq} competidores aptos (sin baja médica) para este formato. Aptos actuales: ${eligible.length}.`;
       $('#t-create-msg').textContent = msg;
@@ -1364,6 +1497,7 @@
         weight: +$('#f-weight').value,
         bodyFat: +$('#f-bf').value,
         dom: $('#f-dom').value,
+        domArm: $('#f-dom').value,
         grip: +$('#f-grip').value,
         tendon: +$('#f-tendon').value,
         exp: +$('#f-exp').value,
@@ -1520,7 +1654,8 @@
       const divId = $('#t-division') ? $('#t-division').value : 'all';
       const nonProt = state.profiles.filter((p) => !p.protected && SIM.matchesDivision(p.weight, divId));
       const allDiv = state.profiles.filter((p) => SIM.matchesDivision(p.weight, divId));
-      const usePool = nonProt.length >= 2 ? nonProt : allDiv;
+      const minNeed = $('#t-format').value === 'league' ? 4 : 2;
+      const usePool = nonProt.length >= minNeed ? nonProt : allDiv;
       createTournamentFromProfiles(usePool, {
         format: $('#t-format').value,
         arm: $('#t-arm').value,
@@ -1548,6 +1683,13 @@
       const simBtn = ev.target.closest('[data-sim-match]');
       if (simBtn && state.tourney) {
         await quickSimMatch(simBtn.dataset.simMatch);
+        renderTourneyView();
+        return;
+      }
+      if (ev.target.closest('#btn-sim-regular') && state.tourney && state.tourney.format === 'league') {
+        const regMatches = [];
+        (state.tourney.leagueRounds || []).forEach((r) => r.forEach((m) => { if (!m.done) regMatches.push(m); }));
+        for (const m of regMatches) { await quickSimMatch(m.id); }
         renderTourneyView();
         return;
       }

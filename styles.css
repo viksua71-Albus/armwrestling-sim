@@ -1,4 +1,4 @@
-/* Armwrestling Sim v1.4 — Tema acero oscuro, carmesí y oro para PC (1440×900, hscroll: 0). */
+/* Armwrestling Sim v1.5 — Tema acero oscuro, carmesí y oro para PC (1440×900, hscroll: 0). */
 :root {
   --bg: #0b0e14;
   --panel: #121722;
@@ -484,3 +484,22 @@ dialog.modal::backdrop { background: rgba(5, 7, 11, 0.78); backdrop-filter: blur
 .cmp-odds-row { display: flex; justify-content: space-between; font-size: 12.5px; margin-bottom: 6px; }
 .cmp-odds-bar { height: 7px; border-radius: 999px; background: #0284c7; overflow: hidden; }
 .cmp-odds-fill-a { height: 100%; background: #dc2626; }
+
+/* v1.5: Modo Liga, Revisión médica en vivo sin spoilers */
+.league-table-wrap { overflow-x: auto; }
+.league-table { width: 100%; border-collapse: collapse; font-size: 13.5px; }
+.league-table th, .league-table td { padding: 8px 12px; border-bottom: 1px solid #1e293b; text-align: center; }
+.league-table th:nth-child(2), .league-table td:nth-child(2) { text-align: left; }
+.league-table tr.league-top4 { background: rgba(34, 197, 94, 0.11); }
+.league-table tr.league-top4 td:first-child { border-left: 3px solid #22c55e; }
+.med-check-panel { border: 1.5px solid #f59e0b; background: linear-gradient(135deg, rgba(120,53,15,0.22), #0f172a); margin-bottom: 14px; }
+.mc-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px; font-size: 13.5px; color: #fde68a; }
+.mc-rows { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; margin-bottom: 10px; }
+.mc-row { display: flex; justify-content: space-between; align-items: center; padding: 8px 12px; border-radius: 9px; background: #0b101b; border: 1px solid #334155; font-size: 12.5px; }
+.mc-row.ok { border-color: #22c55e; color: #bbf7d0; }
+.mc-row.danger { border-color: #ef4444; color: #fecaca; }
+.mc-row.pending { color: #94a3b8; }
+.mc-verdict { text-align: center; padding: 8px 14px; border-radius: 10px; font-weight: 900; font-size: 13.5px; letter-spacing: 0.04em; }
+.mc-verdict.pending { background: rgba(245, 158, 11, 0.14); color: #fde68a; border: 1px dashed #f59e0b; }
+.mc-verdict.ok { background: rgba(34, 197, 94, 0.18); color: #86efac; border: 1px solid #22c55e; }
+.mc-verdict.danger { background: rgba(220, 38, 38, 0.24); color: #fecaca; border: 1px solid #ef4444; }

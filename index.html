@@ -4,17 +4,17 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#0b0e14">
-  <meta name="description" content="Armwrestling Sim v1.4 — Simulador de pulsos profesionales con doble eliminación oficial, brazo derecho e izquierdo, técnicas reales, parte médico y Salón de la Fama.">
+  <meta name="description" content="Armwrestling Sim v1.5 — Simulador de pulsos profesionales con doble eliminación oficial, brazo derecho e izquierdo, técnicas reales, parte médico y Salón de la Fama.">
   <link rel="manifest" href="manifest.json">
   <link rel="icon" href="icons/icon.svg" type="image/svg+xml">
-  <title>Armwrestling Sim v1.4 · Simulador de pulsos y torneos WAF</title>
-  <link rel="stylesheet" href="styles.css?v=1.4">
+  <title>Armwrestling Sim v1.5 · Simulador de pulsos y torneos WAF</title>
+  <link rel="stylesheet" href="styles.css?v=1.5">
 </head>
 <body>
   <header class="topbar">
     <div class="brand">
       <span class="brand-ico">💪</span>
-      <div><b>ARMWRESTLING</b> <span class="brand-sub">SIM</span> <span class="ver">v1.4</span></div>
+      <div><b>ARMWRESTLING</b> <span class="brand-sub">SIM</span> <span class="ver">v1.5</span></div>
     </div>
     <nav class="tabs" id="tabs-top" aria-label="Secciones">
       <button class="tab" data-view="setup" type="button">Competidores</button>
@@ -94,7 +94,7 @@
                 <input id="f-bf" type="number" min="5" max="45" step="0.5" value="17">
               </label>
               <label>Brazo dominante
-                <select id="f-dom"><option value="D">Derecho</option><option value="I">Izquierdo</option></select>
+                <select id="f-dom"><option value="D">Diestro (brazo derecho)</option><option value="I">Zurdo (brazo izquierdo)</option><option value="A">Ambidiestro (ambos brazos)</option></select>
               </label>
               <label>Fuerza agarre (1–10)
                 <input id="f-grip" type="number" min="1" max="10" value="6">
@@ -223,6 +223,7 @@
           </div>
           <div id="live-call" class="live-call">Pulsa «Reproducir» para iniciar el pulso en mesa.</div>
         </div>
+        <div id="med-check-panel" class="card med-check-panel hidden"></div>
 
         <div class="card">
           <h3>📜 Crónica de la mesa</h3>
@@ -271,6 +272,7 @@
             <select id="t-format">
               <option value="double" selected>🏆 Doble eliminación oficial (WAF)</option>
               <option value="single">⚡ Eliminación directa (con 3.º puesto)</option>
+              <option value="league">🏅 Liga (todos contra todos + Playoffs Top 4)</option>
             </select>
           </label>
           <label>Brazo del torneo
@@ -366,6 +368,7 @@
             <select id="bulk-t-format">
               <option value="double" selected>🏆 Doble eliminación (WAF)</option>
               <option value="single">⚡ Eliminación directa</option>
+              <option value="league">🏅 Liga (todos contra todos + Playoffs Top 4)</option>
             </select>
           </label>
           <label>Brazo
@@ -484,18 +487,18 @@
     </div>
   </dialog>
 
-  <script src="db.js?v=1.4"></script>
-  <script src="sim.js?v=1.4"></script>
-  <script src="table.js?v=1.4"></script>
-  <script src="faces.js?v=1.4"></script>
-  <script src="audio.js?v=1.4"></script>
-  <script src="bulk.js?v=1.4"></script>
-  <script src="countdown.js?v=1.4"></script>
-  <script src="elo.js?v=1.4"></script>
-  <script src="career.js?v=1.4"></script>
-  <script src="tourney.js?v=1.4"></script>
-  <script src="hof.js?v=1.4"></script>
-  <script src="profile.js?v=1.4"></script>
+  <script src="db.js?v=1.5"></script>
+  <script src="sim.js?v=1.5"></script>
+  <script src="table.js?v=1.5"></script>
+  <script src="faces.js?v=1.5"></script>
+  <script src="audio.js?v=1.5"></script>
+  <script src="bulk.js?v=1.5"></script>
+  <script src="countdown.js?v=1.5"></script>
+  <script src="elo.js?v=1.5"></script>
+  <script src="career.js?v=1.5"></script>
+  <script src="tourney.js?v=1.5"></script>
+  <script src="hof.js?v=1.5"></script>
+  <script src="profile.js?v=1.5"></script>
   <!-- ============ MODAL: COMPARADOR CARA A CARA (RADAR 6 EJES) ============ -->
   <dialog id="dlg-compare" class="modal modal-wide">
     <form method="dialog" class="modal-head">
@@ -514,8 +517,8 @@
     </div>
   </dialog>
 
-  <script src="compare.js?v=1.4"></script>
-  <script src="broadcast.js?v=1.4"></script>
-  <script src="app.js?v=1.4"></script>
+  <script src="compare.js?v=1.5"></script>
+  <script src="broadcast.js?v=1.5"></script>
+  <script src="app.js?v=1.5"></script>
 </body>
 </html>

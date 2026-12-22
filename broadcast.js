@@ -71,7 +71,7 @@
 
     return {
       edition: t.edition,
-      formatLabel: t.format === 'double' ? 'Doble eliminación oficial (WAF)' : 'Eliminación directa',
+      formatLabel: t.format === 'league' ? 'Liga (todos contra todos + Playoffs Top 4)' : t.format === 'double' ? 'Doble eliminación oficial (WAF)' : 'Eliminación directa',
       armLabel: t.arm === 'I' ? 'Brazo izquierdo' : 'Brazo derecho',
       participants: t.participantIds.length,
       totalMatches: played.length,
@@ -204,7 +204,7 @@
 
     g.fillStyle = '#94a3b8';
     g.font = '600 15px system-ui, -apple-system, sans-serif';
-    g.fillText('ARMWRESTLING SIM v1.4 · SIMULADOR DE PULSOS PROFESIONALES', 600, 618);
+    g.fillText('ARMWRESTLING SIM v1.5 · SIMULADOR DE PULSOS PROFESIONALES', 600, 618);
 
     return canvas.toDataURL('image/png');
   }
@@ -382,7 +382,7 @@
 
     g.fillStyle = '#94a3b8';
     g.font = '800 14px system-ui, -apple-system, sans-serif';
-    g.fillText('ARMWRESTLING SIM v1.4  ·  TARJETA OFICIAL PPV', 600, 622);
+    g.fillText('ARMWRESTLING SIM v1.5  ·  TARJETA OFICIAL PPV', 600, 622);
 
     return canvas.toDataURL('image/png');
   }

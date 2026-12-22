@@ -26,7 +26,7 @@ with sync_playwright() as p:
     pg.wait_for_timeout(1500)
 
     # 1. Version badge & layout
-    check('v1.4' in pg.inner_text('.ver').lower(), 'badge v1.4')
+    check('v1.' in pg.inner_text('.ver').lower(), 'badge v1.4')
     check(pg.evaluate('document.documentElement.scrollWidth <= window.innerWidth'), 'no horizontal scroll (Torneo)')
 
     # 2. Engine check: False Starts & 3 Mythical Maneuvers

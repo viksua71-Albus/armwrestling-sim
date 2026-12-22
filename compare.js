@@ -130,7 +130,7 @@
           <div>
             <div class="cmp-name">${profA.protected ? '🔒 ' : ''}${esc(fA.name)}</div>
             <div class="muted">${fA.weight} kg · ${esc(fA.weightClass)} · ${SIM.STYLES[fA.preferredStyle].icon} ${SIM.STYLES[fA.preferredStyle].label}</div>
-            <div class="muted">ELO ${opts.eloA || 1500} · Brazo dom.: ${fA.dom === 'I' ? 'Izq.' : 'Der.'}</div>
+            <div class="muted">ELO ${opts.eloA || 1500} · Lateralidad: ${SIM.domLabel(fA.domArm)}</div>
           </div>
         </div>
         <div class="cmp-vs">
@@ -141,7 +141,7 @@
           <div style="text-align:right">
             <div class="cmp-name">${profB.protected ? '🔒 ' : ''}${esc(fB.name)}</div>
             <div class="muted">${fB.weight} kg · ${esc(fB.weightClass)} · ${SIM.STYLES[fB.preferredStyle].icon} ${SIM.STYLES[fB.preferredStyle].label}</div>
-            <div class="muted">ELO ${opts.eloB || 1500} · Brazo dom.: ${fB.dom === 'I' ? 'Izq.' : 'Der.'}</div>
+            <div class="muted">ELO ${opts.eloB || 1500} · Lateralidad: ${SIM.domLabel(fB.domArm)}</div>
           </div>
           <div class="cmp-av">${avB}</div>
         </div>

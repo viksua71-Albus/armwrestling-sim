@@ -1,5 +1,5 @@
-/* Armwrestling Sim v1.4 — Service Worker */
-const CACHE = 'armwrestling-sim-v1.4';
+/* Armwrestling Sim v1.5 — Service Worker */
+const CACHE = 'armwrestling-sim-v1.5';
 const ASSETS = [
   './', './index.html', './styles.css?v=1.4',
   './db.js?v=1.4', './sim.js?v=1.4', './table.js?v=1.4', './faces.js?v=1.4',

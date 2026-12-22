@@ -7,7 +7,7 @@
   'use strict';
 
   const HEAD = ['Nombre', 'Altura', 'Peso', 'Edad', 'Grasa', 'Agarre', 'Tendon', 'Experiencia', 'Brazo', 'Piel'];
-  const DEF = { age: 29, bodyFat: 17, grip: 6, tendon: 6, exp: 3, dom: 'D', skin: 2 };
+  const DEF = { age: 29, bodyFat: 17, grip: 6, tendon: 6, exp: 3, dom: 'D', domArm: 'D', skin: 2 };
   const SKINS = ['muy clara', 'clara', 'media', 'morena', 'oscura', 'muy oscura'];
   const strip = (s) => String(s).normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim();
   const HEAD_WORDS = new Set(['nombre', 'name', 'sexo', 'sex', 'genero', 'altura', 'estatura', 'height', 'peso', 'weight']);

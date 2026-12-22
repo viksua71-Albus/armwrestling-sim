@@ -1,4 +1,4 @@
-/* Armwrestling Sim v1.0 — Motor de torneos: Eliminación directa (con 3.º puesto) y Doble eliminación oficial (WAF, con Bracket Reset). */
+/* Armwrestling Sim v1.5 — Motor de torneos: Eliminación directa, Doble eliminación oficial (WAF) y Modo Liga (todos contra todos + Playoffs Top 4). */
 (function (root, factory) {
   if (typeof module === 'object' && module.exports) module.exports = factory(root);
   else root.ATourney = factory(root);
@@ -63,9 +63,88 @@
     return `Ronda ${r + 1}`;
   }
 
+
+  function buildRoundRobin(ids) {
+    const arr = ids.slice();
+    if (arr.length % 2 === 1) arr.push('BYE');
+    const n = arr.length;
+    const rounds = [];
+    for (let r = 0; r < n - 1; r++) {
+      const pairs = [];
+      for (let i = 0; i < n / 2; i++) {
+        const a = arr[i], b = arr[n - 1 - i];
+        if (a !== 'BYE' && b !== 'BYE') pairs.push([a, b]);
+      }
+      rounds.push(pairs);
+      // Rotar todos excepto arr[0]
+      const last = arr.pop();
+      arr.splice(1, 0, last);
+    }
+    return rounds;
+  }
+
+  function buildLeagueRounds(orderedIds) {
+    const N = orderedIds.length;
+    let rawRounds = [];
+    if (N <= 8) {
+      rawRounds = buildRoundRobin(orderedIds);
+    } else {
+      // Dividir en grupos equilibrados de 5-6 para mantener la fase regular ágil
+      const gCount = Math.ceil(N / 6);
+      const groups = Array.from({ length: gCount }, () => []);
+      orderedIds.forEach((id, idx) => groups[idx % gCount].push(id));
+      const groupScheds = groups.map((g) => buildRoundRobin(g));
+      const maxR = Math.max(...groupScheds.map((s) => s.length));
+      for (let r = 0; r < maxR; r++) {
+        const merged = [];
+        groupScheds.forEach((gs) => { if (gs[r]) merged.push(...gs[r]); });
+        rawRounds.push(merged);
+      }
+    }
+    return rawRounds.map((pairs, rIdx) => pairs.map((pair, mIdx) => {
+      const m = makeMatch(`LG_${rIdx}_${mIdx}`, 'LG', rIdx, mIdx, `Jornada ${rIdx + 1}`, 3);
+      m.slots = [pair[0], pair[1]];
+      return m;
+    }));
+  }
+
+  // Clasificación en directo de la Liga: 3 pts victoria + 1 pt bonus (Flash Pin o barrida limpia sin ceder rondas)
+  function computeLeagueStandings(t) {
+    if (!t || t.format !== 'league') return [];
+    const map = {};
+    (t.participantIds || []).forEach((id) => {
+      map[id] = { id, name: t.names[id] || id, seed: t.seeds[id] || 99, pj: 0, v: 0, d: 0, fp: 0, pts: 0, rw: 0, rl: 0, diff: 0 };
+    });
+    (t.leagueRounds || []).forEach((round) => {
+      round.forEach((m) => {
+        if (!m.done || m.bye) return;
+        const a = map[m.slots[0]], b = map[m.slots[1]];
+        if (!a || !b) return;
+        const sc = m.scores || [1, 0];
+        a.pj++; b.pj++;
+        a.rw += sc[0]; a.rl += sc[1];
+        b.rw += sc[1]; b.rl += sc[0];
+        const wRow = m.winner === a.id ? a : b;
+        const lRow = m.winner === a.id ? b : a;
+        const wScore = m.winner === a.id ? sc[0] : sc[1];
+        const lScore = m.winner === a.id ? sc[1] : sc[0];
+        wRow.v++;
+        lRow.d++;
+        const fpCount = (m.stats && Number(m.stats.flashPinCount)) || (String(m.method || '').toLowerCase().includes('flash') ? 1 : 0);
+        const cleanSweep = lScore === 0 && wScore >= 2;
+        if (fpCount > 0) wRow.fp += fpCount;
+        wRow.pts += 3 + ((fpCount > 0 || cleanSweep) ? 1 : 0);
+      });
+    });
+    const rows = Object.values(map);
+    rows.forEach((r) => { r.diff = r.rw - r.rl; });
+    rows.sort((x, y) => (y.pts - x.pts) || (y.v - x.v) || (y.diff - x.diff) || (y.fp - x.fp) || (y.rw - x.rw) || (x.seed - y.seed));
+    return rows;
+  }
+
   function createTournament(profiles, opts) {
     opts = opts || {};
-    const format = (opts.format === 'double' && profiles.length >= 3) ? 'double' : 'single';
+    const format = (opts.format === 'league' && profiles.length >= 4) ? 'league' : (opts.format === 'double' && profiles.length >= 3) ? 'double' : 'single';
     const arm = opts.arm === 'I' ? 'I' : 'D';
     const order = opts.order || 'random'; // 'random' | 'list' | 'elo'
     const edition = String(opts.edition || 'Edición #1').trim() || 'Edición #1';
@@ -95,6 +174,8 @@
       thirdPlace: null, // solo en eliminación directa con N >= 4
       gf: null,       // solo en doble eliminación
       gfReset: null,  // solo en doble eliminación (si gana el de repesca)
+      leagueRounds: [], // solo en Modo Liga
+      playoffs: null,   // solo en Modo Liga (Top 4: SF, 3.º y Final)
       done: false,
       champion: null,
       runnerUp: null,
@@ -142,6 +223,18 @@
         t.winners[W - 2][0].loseTo = { id: 'THIRD_0', slot: 0 };
         t.winners[W - 2][1].loseTo = { id: 'THIRD_0', slot: 1 };
       }
+    } else if (format === 'league') {
+      // MODO LIGA: todos contra todos por jornadas + Playoffs Top 4
+      t.leagueRounds = buildLeagueRounds(ordered.map((p) => p.id));
+      const sf0 = reg(makeMatch('PL_SF_0', 'PL_SF', 0, 0, 'Playoff Semifinal 1 (1.º vs 4.º)', 5));
+      const sf1 = reg(makeMatch('PL_SF_1', 'PL_SF', 0, 1, 'Playoff Semifinal 2 (2.º vs 3.º)', 5));
+      const p3 = reg(makeMatch('PL_3RD', 'PL_3RD', 1, 0, 'Playoff 3.º puesto (Bronce)', 3));
+      const pFin = reg(makeMatch('PL_FIN', 'PL_FIN', 1, 1, '🔥 Gran Final de Liga', 5));
+      sf0.winTo = { id: 'PL_FIN', slot: 0 };
+      sf1.winTo = { id: 'PL_FIN', slot: 1 };
+      sf0.loseTo = { id: 'PL_3RD', slot: 0 };
+      sf1.loseTo = { id: 'PL_3RD', slot: 1 };
+      t.playoffs = { active: false, sf: [sf0, sf1], thirdPlace: p3, final: pFin };
     } else {
       // DOBLE ELIMINACIÓN OFICIAL (WAF) para cualquier N >= 3
       const P = nextPow2(Math.max(4, N));
@@ -239,6 +332,12 @@
     if (t.thirdPlace) out.push(t.thirdPlace);
     if (t.gf) out.push(t.gf);
     if (t.gfReset && t.gfReset.active) out.push(t.gfReset);
+    (t.leagueRounds || []).forEach((r) => r.forEach((m) => out.push(m)));
+    if (t.playoffs && t.playoffs.active) {
+      t.playoffs.sf.forEach((m) => out.push(m));
+      if (t.playoffs.thirdPlace) out.push(t.playoffs.thirdPlace);
+      if (t.playoffs.final) out.push(t.playoffs.final);
+    }
     return out;
   }
 
@@ -249,6 +348,12 @@
     if (t.gfReset && t.gfReset.id === id) return t.gfReset;
     for (const r of (t.winners || [])) for (const m of r) if (m.id === id) return m;
     for (const r of (t.losers || [])) for (const m of r) if (m.id === id) return m;
+    for (const r of (t.leagueRounds || [])) for (const m of r) if (m.id === id) return m;
+    if (t.playoffs) {
+      for (const m of (t.playoffs.sf || [])) if (m.id === id) return m;
+      if (t.playoffs.thirdPlace && t.playoffs.thirdPlace.id === id) return t.playoffs.thirdPlace;
+      if (t.playoffs.final && t.playoffs.final.id === id) return t.playoffs.final;
+    }
     return null;
   }
 
@@ -303,6 +408,28 @@
           t.runnerUp = fin.loser !== 'BYE' ? fin.loser : null;
           if (!t.done) { t.done = true; changed = true; }
         }
+      } else if (t.format === 'league') {
+        const regAll = [];
+        (t.leagueRounds || []).forEach((r) => r.forEach((m) => regAll.push(m)));
+        const regDone = regAll.length > 0 && regAll.every((m) => m.done);
+        if (regDone && t.playoffs && !t.playoffs.active) {
+          const st = computeLeagueStandings(t);
+          if (st.length >= 4) {
+            t.playoffs.active = true;
+            t.playoffs.sf[0].slots = [st[0].id, st[3].id]; // 1.º vs 4.º
+            t.playoffs.sf[1].slots = [st[1].id, st[2].id]; // 2.º vs 3.º
+            changed = true;
+          }
+        }
+        if (t.playoffs && t.playoffs.active) {
+          const p3 = t.playoffs.thirdPlace, pf = t.playoffs.final;
+          if (p3 && p3.done) t.third = p3.winner;
+          if (pf && pf.done && (!p3 || p3.done)) {
+            t.champion = pf.winner;
+            t.runnerUp = pf.loser;
+            if (!t.done) { t.done = true; changed = true; }
+          }
+        }
       } else {
         // Doble eliminación
         const lFin = t.losers[t.losers.length - 1][0];
@@ -356,6 +483,10 @@
     if (!ready.length) return [];
     // Prioridad: W temprano / L temprano / 3RD / GF / GFR
     const rankOf = (m) => {
+      if (m.bracket === 'LG') return m.roundIdx;
+      if (m.bracket === 'PL_SF') return 80;
+      if (m.bracket === 'PL_3RD') return 90;
+      if (m.bracket === 'PL_FIN') return 95;
       if (m.bracket === 'W') return m.roundIdx * 2;
       if (m.bracket === 'L') return m.roundIdx + 1;
       if (m.bracket === '3RD') return 90;
@@ -369,7 +500,7 @@
   // Comprueba si un combate es fase final (para Cara a Cara y filtro "Solo fase final")
   function isFinalPhaseMatch(t, m) {
     if (!t || !m) return false;
-    if (m.bracket === 'GF' || m.bracket === 'GFR' || m.bracket === '3RD') return true;
+    if (m.bracket === 'GF' || m.bracket === 'GFR' || m.bracket === '3RD' || m.bracket === 'PL_SF' || m.bracket === 'PL_3RD' || m.bracket === 'PL_FIN') return true;
     if (m.bracket === 'W') return m.roundIdx >= Math.max(0, t.winners.length - 3);
     if (m.bracket === 'L') return m.roundIdx >= Math.max(0, t.losers.length - 2);
     return false;
@@ -377,6 +508,6 @@
 
   return {
     nextPow2, seedOrder, createTournament, allMatches, findMatch, propagate,
-    recordResult, playableMatches, currentWaveMatches, isFinalPhaseMatch
+    recordResult, playableMatches, currentWaveMatches, isFinalPhaseMatch, computeLeagueStandings
   };
 });

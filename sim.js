@@ -1,4 +1,4 @@
-/* Armwrestling Sim v1.4 — Motor biomecánico, maniobras míticas, protocolo árbitro + salidas en falso, Supermatch Bo5/Bo7, categorías WAF y telemetría. */
+/* Armwrestling Sim v1.5 — Motor biomecánico, asimetría D/I/A, Referee's Grip, revisión médica en vivo, maniobras míticas y Strap Match. */
 (function (root, factory) {
   if (typeof module === 'object' && module.exports) module.exports = factory();
   else root.ASim = factory();
@@ -106,7 +106,9 @@
     d.grip = Math.round(clamp(Number(d.grip != null ? d.grip : (d.hand != null ? d.hand : 6)), LIMITS.grip[0], LIMITS.grip[1]));
     d.tendon = Math.round(clamp(Number(d.tendon != null ? d.tendon : (d.chin != null ? d.chin : 6)), LIMITS.tendon[0], LIMITS.tendon[1]));
     d.exp = Math.round(clamp(Number(d.exp != null ? d.exp : 3), LIMITS.exp[0], LIMITS.exp[1]));
-    d.dom = d.dom === 'I' ? 'I' : 'D';
+    const rawDom = d.domArm || d.dom;
+    d.domArm = rawDom === 'I' ? 'I' : rawDom === 'A' ? 'A' : 'D';
+    d.dom = d.domArm;
     d.skin = Math.round(clamp(Number(d.skin != null ? d.skin : 2), LIMITS.skin[0], LIMITS.skin[1]));
 
     const anthro = estimateAnthro(d);
@@ -140,17 +142,28 @@
     return d;
   }
 
+  function domLabel(domArm) {
+    if (domArm === 'I') return 'Zurdo';
+    if (domArm === 'A') return 'Ambidiestro';
+    return 'Diestro';
+  }
+
   function armFactor(f, arm) {
-    if (f.dom === arm) return 1.0;
-    return 0.91 + f.exp * 0.01;
+    const dom = f.domArm || f.dom || 'D';
+    if (dom === 'A' || dom === arm) return 1.0;
+    // Reducción biomecánica realista (~0.89–0.93) en brazo no dominante, determinista por perfil
+    const nameHash = String(f.name || '').split('').reduce((a, c) => (a * 31 + c.charCodeAt(0)) & 0xffff, 7);
+    const jitter = ((nameHash % 15) - 7) * 0.0012; // +-0.008
+    return round1((0.895 + (Number(f.exp) || 0) * 0.0065 + jitter) * 100) / 100;
   }
 
   function winOdds(rawA, rawB, arm) {
     const a = normalize(rawA), b = normalize(rawB);
     const armKey = arm === 'I' ? 'I' : 'D';
-    const pa = a.overallPower * armFactor(a, armKey);
-    const pb = b.overallPower * armFactor(b, armKey);
-    const diff = (pa - pb) / 14;
+    const afA = armFactor(a, armKey), afB = armFactor(b, armKey);
+    const pa = a.overallPower * afA * (afA < 1 ? 0.985 : 1.0);
+    const pb = b.overallPower * afB * (afB < 1 ? 0.985 : 1.0);
+    const diff = (pa - pb) / 13.5;
     const pA = clamp(1 / (1 + Math.exp(-diff)), 0.08, 0.92);
     return {
       probA: Math.round(pA * 100),
@@ -210,6 +223,7 @@
     let strapCount = 0;
     let totalFouls = 0;
     let falseStartCount = 0;
+    let refGripCount = 0;
     let flashPinCount = 0;
     const maneuversUsed = [];
     let fastestFlashPin = null;
@@ -252,8 +266,23 @@
       const boScale = bestOf === 7 ? 0.42 : bestOf === 5 ? 0.52 : bestOf === 3 ? 0.68 : 0.95;
 
 
-      // Protocolo del árbitro: posible Salida en falso (False Start) antes del ¡GO!
-      const fsCandidates = [0, 1];
+      // Protocolo del árbitro: posible disputa de agarre (Referee's Grip) y Salida en falso (False Start)
+      let refGrip = false;
+      const gripBattleProb = opts.forceRefGrip && roundNum === 1 ? 1.0 : 0.16;
+      if (rng() < gripBattleProb) {
+        refGrip = true;
+        refGripCount++;
+        stepIdx++;
+        steps.push({
+          tick: stepIdx, angle: 0, strapped, tension: 36,
+          forceKgA: round1(powerBase[0] * 0.36), forceKgB: round1(powerBase[1] * 0.36),
+          stamina: [Math.round(stamina[0] * 100), Math.round(stamina[1] * 100)],
+          event: 'ref_grip_imposed', refPhase: 'ref_grip', refGrip: true,
+          note: "⚖️ ¡REFEREE'S GRIP! Disputa en el agarre: el árbitro impone el agarre oficial WAF. ¡Prohibido moverse hasta el ¡GO!!"
+        });
+        events.push({ type: 'ref_grip', round: roundNum, text: `Ronda ${roundNum}: ⚖️ Agarre del árbitro oficial (Referee's Grip).` });
+      }
+
       let fsChecks = 0;
       while (fsChecks < 2 && roundWinner === null) {
         fsChecks++;
@@ -284,12 +313,13 @@
               });
               events.push({ type: 'foul_loss', round: roundNum, by: ci, winner: roundWinner, text: `Ronda ${roundNum}: 🚫 2.ª falta por salida en falso de ${fc.name}. Ronda perdida.` });
             } else {
+              if (!refGrip) { refGrip = true; refGripCount++; }
               steps.push({
                 tick: stepIdx, angle: 0, strapped, tension: 32,
                 forceKgA: round1(powerBase[0] * 0.38), forceKgB: round1(powerBase[1] * 0.38),
                 stamina: [Math.round(stamina[0] * 100), Math.round(stamina[1] * 100)],
-                event: 'false_start', foulBy: ci, refPhase: 'false_start',
-                note: `⚠ ¡SALIDA EN FALSO de ${fc.name}! Salió antes del ¡GO! (+1 falta oficial). Se reinicia el Grip.`
+                event: 'false_start', foulBy: ci, refPhase: 'false_start', refGrip: true,
+                note: `⚠ ¡SALIDA EN FALSO de ${fc.name}! (+1 falta oficial). El árbitro impone ⚖️ Referee's Grip.`
               });
               events.push({ type: 'false_start', round: roundNum, by: ci, text: `Ronda ${roundNum}: ⚠ Salida en falso de ${fc.name} (+1 falta). Reinicio de Grip.` });
             }
@@ -302,8 +332,8 @@
       const roundManeuvers = { kings_move: [false, false], flop_wrist_press: [false, false], posting_toproll: [false, false] };
       for (let tick = 0; tick < 18 && roundWinner === null; tick++) {
         stepIdx++;
-        const eff0 = powerBase[0] * (0.48 + 0.52 * stamina[0]) * (0.86 + rng() * 0.28) * (strapped ? 1.06 : 1.0);
-        const eff1 = powerBase[1] * (0.48 + 0.52 * stamina[1]) * (0.86 + rng() * 0.28) * (strapped ? 1.06 : 1.0);
+        const eff0 = powerBase[0] * (0.48 + 0.52 * stamina[0]) * (0.86 + rng() * 0.28) * (strapped ? 1.09 : 1.0);
+        const eff1 = powerBase[1] * (0.48 + 0.52 * stamina[1]) * (0.86 + rng() * 0.28) * (strapped ? 1.09 : 1.0);
 
         const totalEff = eff0 + eff1;
         const tension = clamp((Math.min(eff0, eff1) / Math.max(1, Math.max(eff0, eff1))) * 100, 25, 100);
@@ -536,10 +566,34 @@
       }
 
       scores[roundWinner]++;
+      // Revisión médica en vivo (sin spoilers) si algún brazo entra en zona crítica (>=74) o hay TKO médico
+      let medCheck = null;
+      const isTkoRound = roundMethod === 'Parada médica (TKO)';
+      const max0 = Math.max(med[0].bicepTendon, med[0].elbowStrain, med[0].humerusRisk);
+      const max1 = Math.max(med[1].bicepTendon, med[1].elbowStrain, med[1].humerusRisk);
+      const hasNextRound = scores[0] < pinsToWin && scores[1] < pinsToWin;
+      const forceMc = opts.forceMedCheck && roundNum === 1;
+      if (isTkoRound || ((hasNextRound || forceMc) && (max0 >= 74 || max1 >= 74 || forceMc))) {
+        const ci = isTkoRound ? (1 - roundWinner) : (max0 >= max1 ? 0 : 1);
+        const mC = med[ci];
+        medCheck = {
+          fighterIdx: ci,
+          fighterName: fighters[ci].name,
+          verdict: isTkoRound ? 'tko' : 'fit',
+          checks: [
+            { label: '1) Tendón del bíceps', value: Math.round(mC.bicepTendon), ok: !isTkoRound || mC.bicepTendon < 90 },
+            { label: '2) Estabilidad de codo / pronador', value: Math.round(Math.max(mC.elbowStrain, mC.wristPronator)), ok: !isTkoRound || mC.elbowStrain < 90 },
+            { label: '3) Integridad humeral', value: Math.round(mC.humerusRisk), ok: !isTkoRound }
+          ]
+        };
+      }
+
       rounds.push({
         round: roundNum,
         styles,
         strapped,
+        refGrip,
+        medCheck,
         flashPin: isFlashPin,
         fouls: roundFouls.slice(),
         winner: roundWinner,
@@ -641,6 +695,7 @@
       fastestFlashPin,
       totalFouls,
       falseStartCount,
+      refGripCount,
       maneuvers: maneuversUsed,
       durationSec: round1(rounds.reduce((acc, r) => acc + r.durationSec, 0)),
       medical
@@ -704,6 +759,6 @@
   return {
     LIMITS, WAF_DIVISIONS, STYLES, MANEUVERS,
     weightDivisionId, weightClass, matchesDivision,
-    estimateAnthro, normalize, winOdds, simulateMatch, simulateBatch
+    estimateAnthro, normalize, armFactor, domLabel, winOdds, simulateMatch, simulateBatch
   };
 });
