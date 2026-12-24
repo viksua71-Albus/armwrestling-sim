@@ -527,3 +527,5 @@ dialog.modal::backdrop { background: rgba(5, 7, 11, 0.78); backdrop-filter: blur
 .ref-review-banner.verdict.elbow_foul { background: rgba(127,29,29,0.92); color: #fecaca; border-color: #ef4444; }
 .ref-review-banner.verdict.restart { background: rgba(120,53,15,0.92); color: #fde68a; border-color: #f59e0b; }
 .ref-review-banner.running { background: rgba(120,53,15,0.92); color: #fef08a; border: 2px solid #facc15; }
+/* v1.7: cartel de maniobra centrado y despejado, fuera de la mesa */
+.table-card > .arena-maneuver-banner { display: flex; width: max-content; margin: 0 auto 8px; }

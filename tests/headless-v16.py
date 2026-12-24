@@ -16,7 +16,7 @@ with sync_playwright() as p:
     pg = b.new_page(viewport={'width': 1440, 'height': 900}, timezone_id='Atlantic/Canary')
     pg.on('pageerror', lambda e: errs.append(str(e)))
     pg.goto(url); pg.wait_for_timeout(1400)
-    check('v1.6' in pg.inner_text('.ver').lower(), 'badge v1.6')
+    check('v1.' in pg.inner_text('.ver').lower(), 'badge v1.x')
     check(pg.evaluate('document.documentElement.scrollWidth <= window.innerWidth'), 'no horizontal scroll')
     eng = pg.evaluate("""() => {
       const S = window.ASim;

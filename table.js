@@ -94,287 +94,209 @@
     const armLabel = st.arm === 'I' ? 'IZQUIERDO' : 'DERECHO';
     const refPhase = st.refPhase || null;
     const maneuver = st.maneuver || null;
-    const replaySpeed = st.replaySpeed || null;
     const foulBy = st.foulBy != null ? st.foulBy : -1;
-    const pinWinner = st.pinWinner != null ? st.pinWinner : (angle <= -85 ? 0 : angle >= 85 ? 1 : -1);
-
+    const pinWinner = st.pinWinner != null ? st.pinWinner : (angle <= -88 ? 0 : angle >= 88 ? 1 : -1);
     const colA = athleteColors(st.fighterA, nameA);
     const colB = athleteColors(st.fighterB, nameB);
+    const norm = angle / 90;
+    const rad = (angle * Math.PI) / 180;
+    const f1 = (v) => Number(v).toFixed(1);
+    const dist = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1]);
 
-    const norm = angle / 90; // -1 (gana Rojo) .. 0 .. +1 (gana Azul)
-    const blueOnTop = angle > 0; // Quien domina SIEMPRE se dibuja encima empujando al rival
-
-    // Cinemática de cuerpos, hombros, codos y manos bloqueadas
-    const pivotX = 460, pivotY = 266;
-    const handRad = ((angle * 0.80 - 90) * Math.PI) / 180;
-    const handR = 138;
-    const hx = pivotX + handR * Math.cos(handRad);
-    const hy = pivotY + handR * Math.sin(handRad);
-
-    // Codos sobre las almohadillas centrales (se levantan visualmente si hay falta de codo)
-    const exA = 426, eyA = foulBy === 0 ? 244 : 264;
-    const exB = 494, eyB = foulBy === 1 ? 244 : 264;
-
-    // Torsos y hombros unidos anatómicamente (sin huecos): quien gana inclina el cuerpo hacia su lado tirando
-    const torsoXA = 186 + norm * 26;
-    const torsoXB = 734 + norm * 26;
-    const sxA = torsoXA + 42;
-    const syA = 194 + (norm > 0 ? norm * 10 : -Math.abs(norm) * 6);
-    const sxB = torsoXB - 42;
-    const syB = 194 + (norm < 0 ? -norm * 10 : -Math.abs(norm) * 6);
-
-    // Flexión de bíceps: mayor cuando el luchador tira hacia su lado
-    const flexA = clamp(-norm, 0, 1);
-    const flexB = clamp(norm, 0, 1);
-
-    // Opacidad al sufrir pin
-    const opA = pinWinner === 1 ? '0.58' : '1';
-    const opB = pinWinner === 0 ? '0.58' : '1';
-
-    // Barra de dominio
-    const domPctA = Math.round(clamp(50 - norm * 50, 4, 96));
+    // ---- Geometría anatómica (proporción húmero/antebrazo ≈ 1.15:1) ----
+    const hx = 460 + 132 * Math.sin(rad);
+    const hy = 158 + 30 * (1 - Math.cos(rad));
+    const exA = 426 + norm * 27, eyA = (foulBy === 0 ? 266 : 286);
+    const exB = 494 + norm * 27, eyB = (foulBy === 1 ? 266 : 286);
+    const sxA = 315 + norm * 30, syA = 178 + (norm > 0 ? norm * 6 : 0);
+    const sxB = 605 + norm * 30, syB = 178 + (norm < 0 ? -norm * 6 : 0);
+    const flexA = clamp(-norm, 0, 1), flexB = clamp(norm, 0, 1);
+    const humA = dist([sxA, syA], [exA, eyA]), forA = dist([exA, eyA], [hx, hy]);
+    const humB = dist([sxB, syB], [exB, eyB]), forB = dist([exB, eyB], [hx, hy]);
+    const blueOnTop = angle > 0;
+    const domPctA = Math.round(clamp(50 - norm * 50, 0, 100));
     const domPctB = 100 - domPctA;
 
-    // Puntos de la aguja del transportador superior
-    const arcR = 158;
-    const needleRad = ((angle * 0.80 - 90) * Math.PI) / 180;
-    const nxP = pivotX + arcR * Math.cos(needleRad);
-    const nyP = pivotY + arcR * Math.sin(needleRad);
-    const activeArcColor = angle < -4 ? '#ef4444' : angle > 4 ? '#38bdf8' : '#eab308';
+    const TEAM = [
+      { main: '#dc2626', light: '#fca5a5', dark: '#7f1d1d', jersey: 'url(#jerseyRed)', glow: 'glowRed' },
+      { main: '#0284c7', light: '#7dd3fc', dark: '#0c4a6e', jersey: 'url(#jerseyBlue)', glow: 'glowBlue' }
+    ];
 
-    // Bloques reutilizables de antebrazo + mano para invertir el z-order dinámicamente
-    const renderForearmAndHand = (side, isTop) => {
+    // Cuerpo: torso con camiseta, cuello/trapecio, cabeza mirando a las manos, deltoides y húmero con bíceps
+    const renderBody = (side) => {
       const isA = side === 0;
-      const ex = isA ? exA : exB;
-      const ey = isA ? eyA : eyB;
-      const col = isA ? colA : colB;
-      const teamMain = isA ? '#ef4444' : '#0ea5e9';
-      const teamLight = isA ? '#fca5a5' : '#7dd3fc';
-      const teamDark = isA ? '#7f1d1d' : '#0c4a6e';
-      // Ligero desplazamiento en la mano: el que domina (isTop) presiona DESDE ARRIBA; el que pierde queda DEBAJO
-      const offY = isTop ? -7 : 7;
-      const offX = isTop ? (isA ? -4 : 4) : (isA ? 5 : -5);
-      const tx = hx + offX, ty = hy + offY;
-      const forePath = taperedLimbPath(ex, ey, tx, ty, 15, 10.5, isTop ? 3.5 : 1.5);
-      const wrapPath = wristWrapPath(ex, ey, tx, ty, 10.5);
-      const fistRot = (angle * 0.72).toFixed(1);
-
-      return `<g class="forearm-group ${isA ? 'side-red' : 'side-blue'} ${isTop ? 'dominant-top' : 'underneath'}" opacity="${isA ? opA : opB}">
-        <!-- Antebrazo anatómico -->
-        <path d="${forePath}" fill="${col.skin}" stroke="${col.shade}" stroke-width="2" ${isTop ? `filter="url(#${isA ? 'glowRed' : 'glowBlue'})"` : ''}/>
-        <!-- Sombra muscular del antebrazo -->
-        <line x1="${ex}" y1="${ey}" x2="${tx.toFixed(1)}" y2="${ty.toFixed(1)}" stroke="${col.shade}" stroke-width="2.5" opacity="0.35" stroke-linecap="round"/>
-        <!-- Articulación de codo -->
-        <circle cx="${ex}" cy="${ey}" r="13" fill="${col.skin}" stroke="${col.shade}" stroke-width="2"/>
-        <!-- Muñequera del equipo (identidad inconfundible) -->
-        <path d="${wrapPath}" fill="${teamMain}" stroke="${teamLight}" stroke-width="1.5"/>
-        <!-- Mano / Puño -->
-        <g transform="translate(${tx.toFixed(1)}, ${ty.toFixed(1)}) rotate(${fistRot})">
-          <ellipse cx="0" cy="0" rx="${isTop ? 20 : 18}" ry="${isTop ? 14 : 12}" fill="${col.skin}" stroke="${isTop ? teamLight : '#0f172a'}" stroke-width="${isTop ? 2.6 : 2}"/>
-          <!-- Nudillos -->
-          <path d="M-11 -3 Q0 -8 11 -3" fill="none" stroke="${col.shade}" stroke-width="2" stroke-linecap="round"/>
-          <path d="M-9 3 Q0 7 9 3" fill="none" stroke="${col.shade}" stroke-width="1.8" stroke-linecap="round"/>
-          <!-- Pulgar / banda de control -->
-          <circle cx="${isA ? 11 : -11}" cy="-5" r="5" fill="${col.skin}" stroke="${col.shade}" stroke-width="1.6"/>
-          ${isTop ? `<circle cx="0" cy="0" r="24" fill="none" stroke="${teamMain}" stroke-width="1.5" opacity="0.45"/>` : ''}
-        </g>
-        <!-- Banda de color en el codo -->
-        <circle cx="${ex}" cy="${ey}" r="5" fill="${teamDark}" stroke="${teamLight}" stroke-width="1.5"/>
-      </g>`;
-    };
-
-    // Chispas de tensión cuando hay guerra en el centro
-    const showSparks = tension > 70 && Math.abs(angle) < 25 && pinWinner === -1;
-    const sparksHtml = showSparks ? `<g transform="translate(${hx.toFixed(1)}, ${hy.toFixed(1)})" stroke="#fde047" stroke-width="2" stroke-linecap="round" opacity="0.88">
-      <line x1="-30" y1="-16" x2="-40" y2="-24"/>
-      <line x1="30" y1="-16" x2="40" y2="-24"/>
-      <line x1="-34" y1="6" x2="-45" y2="10"/>
-      <line x1="34" y1="6" x2="45" y2="10"/>
-      <line x1="0" y1="-26" x2="0" y2="-38"/>
-    </g>` : '';
-
-    // Correa oficial WAF (Strap Match) envolviendo y atando ambas muñecas/manos, rotando pegada al ángulo
-    const strapHighTension = Math.abs(angle) >= 35 || tension >= 75;
-    const strapHtml = strapped ? `<g id="svg-strap-group" class="strap-group" transform="translate(${hx.toFixed(1)}, ${hy.toFixed(1)}) rotate(${(angle * 0.85).toFixed(1)})">
-      ${strapHighTension ? '<ellipse cx="0" cy="0" rx="38" ry="22" fill="none" stroke="#facc15" stroke-width="2" stroke-dasharray="5 3" opacity="0.72"/>' : ''}
-      <!-- Banda superior (envuelve muñecas entrelazadas) -->
-      <rect x="-32" y="-11" width="64" height="10" rx="3.5" fill="#0f172a" stroke="#eab308" stroke-width="1.8"/>
-      <line x1="-29" y1="-6" x2="29" y2="-6" stroke="#dc2626" stroke-width="2.4" stroke-dasharray="6 3"/>
-      <!-- Banda inferior cruzada -->
-      <rect x="-28" y="3" width="56" height="9" rx="3" fill="#111827" stroke="#eab308" stroke-width="1.6"/>
-      <line x1="-25" y1="7.5" x2="25" y2="7.5" stroke="#f59e0b" stroke-width="2" stroke-dasharray="5 3"/>
-      <!-- Lazo lateral de sujeción -->
-      <path d="M -27 -10 Q -36 0 -26 11 M 27 -10 Q 36 0 26 11" fill="none" stroke="#eab308" stroke-width="2.4" stroke-linecap="round"/>
-      <!-- Hebilla metálica oficial -->
-      <g class="strap-buckle">
-        <rect x="-8" y="-13" width="16" height="18" rx="3" fill="#e2e8f0" stroke="#0f172a" stroke-width="1.8"/>
-        <rect x="-4.5" y="-9.5" width="9" height="11" rx="1.5" fill="#334155"/>
-        <line x1="0" y1="-12" x2="0" y2="4" stroke="#f8fafc" stroke-width="2"/>
-      </g>
-    </g>` : '';
-
-    // Cuerpo + cabeza + brazo superior de un competidor
-    const renderAthleteBody = (side) => {
-      const isA = side === 0;
-      const col = isA ? colA : colB;
-      const tx = isA ? torsoXA : torsoXB;
+      const col = isA ? colA : colB, T = TEAM[side];
       const sx = isA ? sxA : sxB, sy = isA ? syA : syB;
       const ex = isA ? exA : exB, ey = isA ? eyA : eyB;
       const flex = isA ? flexA : flexB;
-      const op = isA ? opA : opB;
-      const jerseyFill = isA ? 'url(#jerseyRed)' : 'url(#jerseyBlue)';
-      const trim = isA ? '#ef4444' : '#38bdf8';
-      const headX = isA ? tx + 18 : tx - 18;
-      const headY = 128 + (flex > 0.3 ? -4 : 6);
-      const upperArm = taperedLimbPath(sx, sy, ex, ey, 22 + flex * 5, 16, (isA ? -1 : 1) * (6 + flex * 10));
-      const bicepGlow = flex > 0.25 ? `filter="url(#${isA ? 'glowRed' : 'glowBlue'})"` : '';
-
-      return `<g class="athlete-body ${isA ? 'body-red' : 'body-blue'}" opacity="${op}">
-        <!-- Torso atlético -->
-        <path d="M ${(tx - 66).toFixed(1)} 330 Q ${(tx - 58).toFixed(1)} 192 ${(tx - 16).toFixed(1)} 172 L ${(tx + 16).toFixed(1)} 172 Q ${(tx + 58).toFixed(1)} 192 ${(tx + 66).toFixed(1)} 330 Z" fill="${jerseyFill}" stroke="${trim}" stroke-width="2.2"/>
-        <!-- Franja de camiseta -->
-        <path d="M ${(tx - 24).toFixed(1)} 176 L ${(tx + 24).toFixed(1)} 176 L ${(tx + 12).toFixed(1)} 232 L ${(tx - 12).toFixed(1)} 232 Z" fill="${trim}" opacity="0.22"/>
-        <!-- Cuello -->
-        <rect x="${(headX - 11).toFixed(1)}" y="${(headY + 20).toFixed(1)}" width="22" height="24" rx="8" fill="${col.skin}" stroke="${col.shade}" stroke-width="1.5"/>
-        <!-- Cabello largo detrás si femenino -->
-        ${col.isFem ? `<ellipse cx="${headX.toFixed(1)}" cy="${(headY + 2).toFixed(1)}" rx="28" ry="32" fill="${col.hair}"/>` : ''}
-        <!-- Cabeza -->
-        <ellipse cx="${headX.toFixed(1)}" cy="${headY.toFixed(1)}" rx="23" ry="26" fill="${col.skin}" stroke="${col.shade}" stroke-width="1.8"/>
-        <!-- Cabello superior -->
-        <path d="M ${(headX - 23).toFixed(1)} ${(headY - 4).toFixed(1)} Q ${(headX - 20).toFixed(1)} ${(headY - 30).toFixed(1)} ${headX.toFixed(1)} ${(headY - 28).toFixed(1)} Q ${(headX + 20).toFixed(1)} ${(headY - 30).toFixed(1)} ${(headX + 23).toFixed(1)} ${(headY - 4).toFixed(1)} Q ${(headX + 10).toFixed(1)} ${(headY - 16).toFixed(1)} ${headX.toFixed(1)} ${(headY - 15).toFixed(1)} Q ${(headX - 10).toFixed(1)} ${(headY - 16).toFixed(1)} ${(headX - 23).toFixed(1)} ${(headY - 4).toFixed(1)} Z" fill="${col.hair}"/>
-        <!-- Mirada enfocada hacia el centro de la mesa -->
-        <circle cx="${(headX + (isA ? 6 : -6)).toFixed(1)}" cy="${(headY + 1).toFixed(1)}" r="2.6" fill="#0f172a"/>
-        <circle cx="${(headX + (isA ? 15 : -15)).toFixed(1)}" cy="${(headY + 1).toFixed(1)}" r="2.2" fill="#0f172a"/>
-        <line x1="${(headX + (isA ? 2 : -18)).toFixed(1)}" y1="${(headY - 5).toFixed(1)}" x2="${(headX + (isA ? 18 : -2)).toFixed(1)}" y2="${(headY - 3).toFixed(1)}" stroke="#1e1b18" stroke-width="2.4" stroke-linecap="round"/>
-        ${col.hasBeard ? `<path d="M ${(headX - 17).toFixed(1)} ${(headY + 10).toFixed(1)} Q ${headX.toFixed(1)} ${(headY + 32).toFixed(1)} ${(headX + 17).toFixed(1)} ${(headY + 10).toFixed(1)} Q ${headX.toFixed(1)} ${(headY + 23).toFixed(1)} ${(headX - 17).toFixed(1)} ${(headY + 10).toFixed(1)} Z" fill="${col.hair}" opacity="0.82"/>` : ''}
-        <!-- Brazo superior (Bíceps/Tríceps) conectado al codo -->
-        <path d="${upperArm}" fill="${col.skin}" stroke="${flex > 0.25 ? trim : col.shade}" stroke-width="${flex > 0.25 ? 2.6 : 1.8}" ${bicepGlow}/>
-        <!-- Manga / Hombro integrado con la camiseta -->
-        <circle cx="${sx.toFixed(1)}" cy="${sy.toFixed(1)}" r="24" fill="${jerseyFill}" stroke="${trim}" stroke-width="2.2"/>
-      </g>`;
+      const dir = isA ? 1 : -1; // hacia el centro
+      const cx = sx - dir * 44; // centro del torso
+      const lean = norm * 10;
+      const headX = cx + dir * 22 + lean * 0.4, headY = 126;
+      const upper = taperedLimbPath(sx, sy, ex, ey, 25, 16, (isA ? -1 : 1) * (7 + flex * 11));
+      const losing = pinWinner === 1 - side;
+      return '<g class="athlete-body ' + (isA ? 'body-red' : 'body-blue') + '" opacity="' + (losing ? '0.72' : '1') + '">' +
+        // torso
+        '<path d="M ' + f1(cx - 62) + ' 340 L ' + f1(cx - 60) + ' 236 Q ' + f1(cx - 56) + ' 184 ' + f1(cx - 22) + ' 168 L ' + f1(cx + 22) + ' 168 Q ' + f1(cx + 56) + ' 184 ' + f1(cx + 60) + ' 236 L ' + f1(cx + 62) + ' 340 Z" fill="' + T.jersey + '" stroke="' + T.main + '" stroke-width="2.4"/>' +
+        // tirantes / ribete de camiseta
+        '<path d="M ' + f1(cx - 20) + ' 170 L ' + f1(cx - 14) + ' 214 M ' + f1(cx + 20) + ' 170 L ' + f1(cx + 14) + ' 214" stroke="' + T.light + '" stroke-width="3" opacity="0.55"/>' +
+        '<path d="M ' + f1(cx - 16) + ' 168 Q ' + f1(cx) + ' 184 ' + f1(cx + 16) + ' 168" fill="none" stroke="' + T.light + '" stroke-width="2.4"/>' +
+        // trapecio y cuello
+        '<path d="M ' + f1(headX - 26) + ' 176 Q ' + f1(headX - 12) + ' 158 ' + f1(headX) + ' 156 Q ' + f1(headX + 12) + ' 158 ' + f1(headX + 26) + ' 176 Z" fill="' + col.skin + '" stroke="' + col.shade + '" stroke-width="1.4"/>' +
+        '<rect x="' + f1(headX - 10) + '" y="' + f1(headY + 16) + '" width="20" height="22" rx="7" fill="' + col.skin + '" stroke="' + col.shade + '" stroke-width="1.4"/>' +
+        (col.isFem ? '<ellipse cx="' + f1(headX) + '" cy="' + f1(headY + 4) + '" rx="27" ry="31" fill="' + col.hair + '"/>' : '') +
+        // cabeza (proporcionada)
+        '<ellipse class="head head-' + (isA ? 'red' : 'blue') + '" data-cx="' + f1(headX) + '" data-cy="' + f1(headY) + '" data-rx="21" data-ry="24" cx="' + f1(headX) + '" cy="' + f1(headY) + '" rx="21" ry="24" fill="' + col.skin + '" stroke="' + col.shade + '" stroke-width="1.8"/>' +
+        '<ellipse cx="' + f1(headX - dir * 20) + '" cy="' + f1(headY + 2) + '" rx="3.5" ry="5.5" fill="' + col.skin + '" stroke="' + col.shade + '" stroke-width="1.2"/>' +
+        '<path d="M ' + f1(headX - 21) + ' ' + f1(headY - 4) + ' Q ' + f1(headX - 18) + ' ' + f1(headY - 29) + ' ' + f1(headX) + ' ' + f1(headY - 27) + ' Q ' + f1(headX + 18) + ' ' + f1(headY - 29) + ' ' + f1(headX + 21) + ' ' + f1(headY - 4) + ' Q ' + f1(headX + 8) + ' ' + f1(headY - 15) + ' ' + f1(headX) + ' ' + f1(headY - 14) + ' Q ' + f1(headX - 8) + ' ' + f1(headY - 15) + ' ' + f1(headX - 21) + ' ' + f1(headY - 4) + ' Z" fill="' + col.hair + '"/>' +
+        // mirada hacia las manos
+        '<circle cx="' + f1(headX + dir * 7) + '" cy="' + f1(headY + 2) + '" r="2.5" fill="#0f172a"/>' +
+        '<circle cx="' + f1(headX + dir * 15) + '" cy="' + f1(headY + 3) + '" r="2.1" fill="#0f172a"/>' +
+        '<path d="M ' + f1(headX + dir * 5) + ' ' + f1(headY + 13) + ' Q ' + f1(headX + dir * 11) + ' ' + f1(headY + 15) + ' ' + f1(headX + dir * 16) + ' ' + f1(headY + 12) + '" fill="none" stroke="' + col.shade + '" stroke-width="1.8" stroke-linecap="round"/>' +
+        (col.hasBeard ? '<path d="M ' + f1(headX - 15) + ' ' + f1(headY + 10) + ' Q ' + f1(headX) + ' ' + f1(headY + 30) + ' ' + f1(headX + 15) + ' ' + f1(headY + 10) + ' Q ' + f1(headX) + ' ' + f1(headY + 21) + ' ' + f1(headX - 15) + ' ' + f1(headY + 10) + ' Z" fill="' + col.hair + '" opacity="0.8"/>' : '') +
+        // húmero con bíceps que se abomba al flexionar
+        '<path class="humerus humerus-' + (isA ? 'red' : 'blue') + '" data-len="' + f1(isA ? humA : humB) + '" d="' + upper + '" fill="' + col.skin + '" stroke="' + T.dark + '" stroke-width="2.2"/>' +
+        '<path d="' + taperedLimbPath(sx + (ex - sx) * 0.25, sy + (ey - sy) * 0.25, sx + (ex - sx) * 0.7, sy + (ey - sy) * 0.7, 6, 3, (isA ? -1 : 1) * (3 + flex * 6)) + '" fill="' + col.shade + '" opacity="0.28"/>' +
+        // manga de la camiseta + deltoides
+        '<ellipse cx="' + f1(sx) + '" cy="' + f1(sy) + '" rx="27" ry="24" fill="' + T.jersey + '" stroke="' + T.main + '" stroke-width="2.4"/>' +
+        '<path d="M ' + f1(sx - 20) + ' ' + f1(sy + 12) + ' Q ' + f1(sx) + ' ' + f1(sy + 20) + ' ' + f1(sx + 20) + ' ' + f1(sy + 12) + '" fill="none" stroke="' + T.light + '" stroke-width="2" opacity="0.7"/>' +
+        '</g>';
     };
 
-    const pinBanner = pinWinner === 0
-      ? `<g transform="translate(460, 56)"><rect x="-185" y="-17" width="370" height="32" rx="16" fill="#7f1d1d" stroke="#f87171" stroke-width="2.4" filter="url(#glowRed)"/><text x="0" y="4" fill="#fff" font-size="13.5" font-weight="900" text-anchor="middle" letter-spacing="0.06em">🏆 ¡PIN! GANA ROJO · ${esc(nameA.slice(0, 20).toUpperCase())}</text></g>`
-      : pinWinner === 1
-        ? `<g transform="translate(460, 56)"><rect x="-185" y="-17" width="370" height="32" rx="16" fill="#0c4a6e" stroke="#38bdf8" stroke-width="2.4" filter="url(#glowBlue)"/><text x="0" y="4" fill="#fff" font-size="13.5" font-weight="900" text-anchor="middle" letter-spacing="0.06em">🏆 ¡PIN! GANA AZUL · ${esc(nameB.slice(0, 20).toUpperCase())}</text></g>`
-        : '';
+    // Antebrazo con manguito del equipo + muñequera + puño
+    const renderForearm = (side, isTop) => {
+      const isA = side === 0;
+      const col = isA ? colA : colB, T = TEAM[side];
+      const ex = isA ? exA : exB, ey = isA ? eyA : eyB;
+      const ox = isTop ? (isA ? -3 : 3) : (isA ? 4 : -4), oy = isTop ? -6 : 6;
+      const tx = hx + ox, ty = hy + oy;
+      const fore = taperedLimbPath(ex, ey, tx, ty, 16.5, 9.5, isTop ? 3 : 1.5);
+      // manguito: tramo 12%..62% del antebrazo
+      const seg = (t0, t1, w) => {
+        const ax = ex + (tx - ex) * t0, ay = ey + (ty - ey) * t0, bx = ex + (tx - ex) * t1, by = ey + (ty - ey) * t1;
+        return taperedLimbPath(ax, ay, bx, by, w, w * 0.86, 0);
+      };
+      const rot = (angle * 0.8).toFixed(1);
+      return '<g class="forearm-group ' + (isA ? 'side-red' : 'side-blue') + ' ' + (isTop ? 'dominant-top winner-on-top' : 'underneath') + '">' +
+        '<path class="forearm forearm-' + (isA ? 'red' : 'blue') + '" data-len="' + f1(isA ? forA : forB) + '" d="' + fore + '" fill="' + col.skin + '" stroke="' + T.dark + '" stroke-width="' + (isTop ? 2.8 : 2) + '"' + (isTop ? ' filter="url(#' + T.glow + ')"' : '') + '/>' +
+        // manguito deportivo del equipo
+        '<path class="sleeve sleeve-' + (isA ? 'red' : 'blue') + '" d="' + seg(0.14, 0.62, 15) + '" fill="' + T.main + '" stroke="' + T.dark + '" stroke-width="1.6" opacity="0.95"/>' +
+        '<path d="' + seg(0.34, 0.40, 15) + '" fill="' + T.light + '" opacity="0.85"/>' +
+        // muñequera
+        '<path d="' + seg(0.80, 0.97, 11) + '" fill="' + (isA ? '#991b1b' : '#075985') + '" stroke="' + T.light + '" stroke-width="1.4"/>' +
+        // codo
+        '<circle cx="' + f1(ex) + '" cy="' + f1(ey) + '" r="12" fill="' + col.skin + '" stroke="' + T.dark + '" stroke-width="2"/>' +
+        // puño entrelazado con nudillos y pulgar
+        '<g transform="translate(' + f1(tx) + ', ' + f1(ty) + ') rotate(' + rot + ')">' +
+        '<ellipse cx="0" cy="0" rx="' + (isTop ? 19 : 17) + '" ry="' + (isTop ? 14 : 12.5) + '" fill="' + col.skin + '" stroke="' + (isTop ? T.light : T.dark) + '" stroke-width="' + (isTop ? 2.8 : 2) + '"/>' +
+        '<path d="M -12 -4 Q -6 -9 0 -5 Q 6 -9 12 -4" fill="none" stroke="' + col.shade + '" stroke-width="1.8" stroke-linecap="round"/>' +
+        '<path d="M -11 3 Q 0 8 11 3" fill="none" stroke="' + col.shade + '" stroke-width="1.6" stroke-linecap="round"/>' +
+        '<ellipse cx="' + (isA ? 9 : -9) + '" cy="-9" rx="4.5" ry="7" transform="rotate(' + (isA ? 30 : -30) + ' ' + (isA ? 9 : -9) + ' -9)" fill="' + col.skin + '" stroke="' + col.shade + '" stroke-width="1.4"/>' +
+        '</g></g>';
+    };
 
-    return `<svg class="arm-table-svg" viewBox="0 0 920 400" role="img" aria-label="Mesa oficial de pulsos en directo">
-      <defs>
-        <linearGradient id="tblSurface" x1="0" y1="0" x2="0" y2="1">
-          <stop offset="0%" stop-color="#222c3f"/>
-          <stop offset="100%" stop-color="#0f1521"/>
-        </linearGradient>
-        <linearGradient id="jerseyRed" x1="0" y1="0" x2="0" y2="1">
-          <stop offset="0%" stop-color="#7f1d1d"/>
-          <stop offset="100%" stop-color="#2a0a0e"/>
-        </linearGradient>
-        <linearGradient id="jerseyBlue" x1="0" y1="0" x2="0" y2="1">
-          <stop offset="0%" stop-color="#0c4a6e"/>
-          <stop offset="100%" stop-color="#081c30"/>
-        </linearGradient>
-        <radialGradient id="spotCenter" cx="50%" cy="38%" r="52%">
-          <stop offset="0%" stop-color="${activeArcColor}" stop-opacity="${(0.14 + (tension / 100) * 0.24).toFixed(2)}"/>
-          <stop offset="100%" stop-color="#080b12" stop-opacity="0"/>
-        </radialGradient>
-        <filter id="glowRed" x="-30%" y="-30%" width="160%" height="160%">
-          <feDropShadow dx="0" dy="0" stdDeviation="5" flood-color="#ef4444" flood-opacity="0.78"/>
-        </filter>
-        <filter id="glowBlue" x="-30%" y="-30%" width="160%" height="160%">
-          <feDropShadow dx="0" dy="0" stdDeviation="5" flood-color="#38bdf8" flood-opacity="0.78"/>
-        </filter>
-      </defs>
+    // Correa oficial (v1.5) sobre las manos, pegada al ángulo
+    const strapHighTension = Math.abs(angle) >= 35 || tension >= 75;
+    const strapHtml = strapped ? '<g id="svg-strap-group" class="strap-group" transform="translate(' + f1(hx) + ', ' + f1(hy) + ') rotate(' + (angle * 0.85).toFixed(1) + ')">' +
+      (strapHighTension ? '<ellipse cx="0" cy="0" rx="38" ry="22" fill="none" stroke="#facc15" stroke-width="2" stroke-dasharray="5 3" opacity="0.72"/>' : '') +
+      '<rect x="-32" y="-11" width="64" height="10" rx="3.5" fill="#0f172a" stroke="#eab308" stroke-width="1.8"/>' +
+      '<line x1="-29" y1="-6" x2="29" y2="-6" stroke="#dc2626" stroke-width="2.4" stroke-dasharray="6 3"/>' +
+      '<rect x="-28" y="3" width="56" height="9" rx="3" fill="#111827" stroke="#eab308" stroke-width="1.6"/>' +
+      '<line x1="-25" y1="7.5" x2="25" y2="7.5" stroke="#f59e0b" stroke-width="2" stroke-dasharray="5 3"/>' +
+      '<path d="M -27 -10 Q -36 0 -26 11 M 27 -10 Q 36 0 26 11" fill="none" stroke="#eab308" stroke-width="2.4" stroke-linecap="round"/>' +
+      '<g class="strap-buckle"><rect x="-8" y="-13" width="16" height="18" rx="3" fill="#e2e8f0" stroke="#0f172a" stroke-width="1.8"/><rect x="-4.5" y="-9.5" width="9" height="11" rx="1.5" fill="#334155"/><line x1="0" y1="-12" x2="0" y2="4" stroke="#f8fafc" stroke-width="2"/></g>' +
+      '</g>' : '';
 
-      <!-- Fondo arena -->
-      <rect x="0" y="0" width="920" height="400" rx="16" fill="#080b12"/>
-      <rect x="0" y="0" width="920" height="400" rx="16" fill="url(#spotCenter)"/>
+    const showSparks = tension > 70 && Math.abs(angle) < 25 && pinWinner === -1;
+    const sparksHtml = showSparks ? '<g transform="translate(' + f1(hx) + ', ' + f1(hy) + ')" stroke="#fde047" stroke-width="2" stroke-linecap="round" opacity="0.88"><line x1="-30" y1="-16" x2="-40" y2="-24"/><line x1="30" y1="-16" x2="40" y2="-24"/><line x1="0" y1="-26" x2="0" y2="-38"/></g>' : '';
 
-      <!-- Cabecera de transmisión -->
-      <text x="26" y="28" fill="#f87171" font-size="14" font-weight="900" letter-spacing="0.04em">🔴 ${esc(nameA.slice(0, 26))}</text>
-      <text x="460" y="28" fill="#eab308" font-size="12.5" font-weight="900" text-anchor="middle" letter-spacing="0.14em">MESA OFICIAL WAF · BRAZO ${armLabel}</text>
-      <text x="894" y="28" fill="#38bdf8" font-size="14" font-weight="900" text-anchor="end" letter-spacing="0.04em">${esc(nameB.slice(0, 26))} 🔵</text>
+    // ---- Indicador de dominio (zona superior central despejada) ----
+    const nA = esc(nameA.slice(0, 22).toUpperCase()), nB = esc(nameB.slice(0, 22).toUpperCase());
+    let domHtml;
+    const pill = (w, fill, stroke, txt, glow, cls) => '<g class="dom-indicator ' + cls + '" transform="translate(460, 62)"><rect x="' + (-w / 2) + '" y="-19" width="' + w + '" height="38" rx="19" fill="' + fill + '" stroke="' + stroke + '" stroke-width="2.6"' + (glow ? ' filter="url(#' + glow + ')"' : '') + '/><text x="0" y="6" fill="#fff" font-size="16" font-weight="900" text-anchor="middle" letter-spacing="0.05em">' + txt + '</text></g>';
+    if (pinWinner === 0) domHtml = pill(470, '#991b1b', '#fca5a5', '🏆 ¡PIN! GANA ' + nA, 'glowRed', 'pin-red');
+    else if (pinWinner === 1) domHtml = pill(470, '#075985', '#7dd3fc', '🏆 ¡PIN! GANA ' + nB, 'glowBlue', 'pin-blue');
+    else if (refPhase === 'grip') domHtml = pill(330, '#0f172a', '#eab308', '🤝 GRIP · CUADRANDO AGARRE', '', 'ref');
+    else if (refPhase === 'ref_grip') domHtml = pill(430, '#78350f', '#facc15', "⚖️ REFEREE'S GRIP · NO MOVERSE", '', 'ref');
+    else if (refPhase === 'ready') domHtml = pill(250, '#78350f', '#f59e0b', '✋ READY…', '', 'ref');
+    else if (refPhase === 'go') domHtml = pill(220, '#b91c1c', '#fef08a', '💥 ¡GO!', '', 'ref');
+    else if (refPhase === 'false_start') domHtml = pill(420, '#7f1d1d', '#f59e0b', '⚠ SALIDA EN FALSO · FALTA (' + (foulBy === 0 ? 'ROJO' : 'AZUL') + ')', '', 'ref');
+    else if (angle <= -10) domHtml = pill(470, '#7f1d1d', '#ef4444', '◀◀ 🔴 ' + nA + ' DOMINA · ' + domPctA + '%', 'glowRed', 'dom-red');
+    else if (angle >= 10) domHtml = pill(470, '#0c4a6e', '#38bdf8', '🔵 ' + nB + ' DOMINA · ' + domPctB + '% ▶▶', 'glowBlue', 'dom-blue');
+    else domHtml = pill(360, '#1c1917', '#eab308', '⚖️ CENTRO · PULSO EQUILIBRADO', '', 'dom-center');
 
-      <!-- Transportador direccional superior -->
-      <path d="${arcPath(pivotX, pivotY, arcR, -74, 74)}" fill="none" stroke="#1e293b" stroke-width="6" stroke-linecap="round"/>
-      ${Math.abs(angle) >= 2 ? `<path d="${arcPath(pivotX, pivotY, arcR, Math.min(0, angle * 0.80), Math.max(0, angle * 0.80))}" fill="none" stroke="${activeArcColor}" stroke-width="6.5" stroke-linecap="round"/>` : ''}
-      <line x1="460" y1="100" x2="460" y2="116" stroke="#eab308" stroke-width="2.5"/>
-      <circle cx="${nxP.toFixed(1)}" cy="${nyP.toFixed(1)}" r="6" fill="${activeArcColor}" stroke="#fff" stroke-width="2"/>
+    // Maniobra mítica: posición fija despejada bajo el indicador (encima del arco), nunca tapa mesa ni cabezas
+    const manHtml = maneuver && pinWinner === -1 && !refPhase ? '<g class="maneuver-pill" transform="translate(460, 100)"><rect x="-170" y="-12" width="340" height="24" rx="12" fill="' + (maneuver.by === 0 ? 'rgba(127,29,29,0.96)' : 'rgba(12,74,110,0.96)') + '" stroke="#facc15" stroke-width="1.8"/><text x="0" y="4.5" fill="#fef08a" font-size="12" font-weight="900" text-anchor="middle" letter-spacing="0.05em">' + maneuver.icon + ' ' + esc(maneuver.label.toUpperCase()) + ' · ' + esc((maneuver.by === 0 ? nameA : nameB).slice(0, 16)) + '</text></g>' : '';
 
-      <text x="314" y="120" fill="#f87171" font-size="11.5" font-weight="900" text-anchor="end">◀ GANA ROJO</text>
-      <text x="460" y="95" fill="#eab308" font-size="10.5" font-weight="800" text-anchor="middle">0° CENTRO</text>
-      <text x="606" y="120" fill="#38bdf8" font-size="11.5" font-weight="900" text-anchor="start">GANA AZUL ▶</text>
+    // Pin pads con relleno luminoso progresivo
+    const proxL = clamp(-angle / 90, 0, 1), proxR = clamp(angle / 90, 0, 1);
+    const pad = (side) => {
+      const left = side === 0;
+      const x = left ? 300 : 500, cx = x + 60;
+      const prox = left ? proxL : proxR;
+      const T = TEAM[side];
+      const won = pinWinner === side;
+      const top = 268 - (26 + prox * 14);
+      const fillTop = 268 - (268 - top) * (won ? 1 : Math.max(0.12, prox));
+      return '<g class="pin-pad pin-pad-' + (left ? 'red' : 'blue') + '">' +
+        (won ? '<ellipse cx="' + cx + '" cy="' + f1(top + 10) + '" rx="80" ry="34" fill="' + T.main + '" opacity="0.35" filter="url(#' + T.glow + ')"/>' : '') +
+        '<clipPath id="padClip' + side + '"><path d="M ' + x + ' 268 L ' + x + ' ' + f1(top + 8) + ' Q ' + x + ' ' + f1(top) + ' ' + (x + 8) + ' ' + f1(top) + ' L ' + (x + 112) + ' ' + f1(top) + ' Q ' + (x + 120) + ' ' + f1(top) + ' ' + (x + 120) + ' ' + f1(top + 8) + ' L ' + (x + 120) + ' 268 Z"/></clipPath>' +
+        '<path d="M ' + x + ' 268 L ' + x + ' ' + f1(top + 8) + ' Q ' + x + ' ' + f1(top) + ' ' + (x + 8) + ' ' + f1(top) + ' L ' + (x + 112) + ' ' + f1(top) + ' Q ' + (x + 120) + ' ' + f1(top) + ' ' + (x + 120) + ' ' + f1(top + 8) + ' L ' + (x + 120) + ' 268 Z" fill="' + T.dark + '" stroke="' + (won ? T.light : T.main) + '" stroke-width="' + (won ? 3 : 2) + '"/>' +
+        '<rect x="' + x + '" y="' + f1(fillTop) + '" width="120" height="' + f1(268 - fillTop) + '" fill="' + T.main + '" opacity="' + (won ? 1 : 0.55 + prox * 0.45).toFixed(2) + '" clip-path="url(#padClip' + side + ')"' + (won ? ' filter="url(#' + T.glow + ')"' : '') + '/>' +
+        '<path d="M ' + (x + 6) + ' ' + f1(top + 7) + ' L ' + (x + 114) + ' ' + f1(top + 7) + '" stroke="' + T.light + '" stroke-width="2" opacity="0.7"/>' +
+        '<rect x="' + (x - 4) + '" y="266" width="128" height="6" rx="2" fill="#0b1220"/>' +
+        '</g>';
+    };
 
-      <!-- Cuerpos, cabezas y brazos superiores de ambos competidores -->
-      ${renderAthleteBody(0)}
-      ${renderAthleteBody(1)}
+    // Transportador de ángulo
+    const arcR = 150, pivY = 262;
+    const nrad = ((angle - 90) * Math.PI) / 180;
+    const nxP = 460 + arcR * Math.cos(nrad), nyP = pivY + arcR * Math.sin(nrad);
+    const arcColor = angle < -4 ? '#ef4444' : angle > 4 ? '#38bdf8' : '#eab308';
 
-      <!-- Mesa oficial WAF en primer plano -->
-      <path d="M 118 268 L 802 268 L 844 334 L 76 334 Z" fill="url(#tblSurface)" stroke="#334155" stroke-width="2.5"/>
-      <rect x="118" y="264" width="684" height="10" rx="4" fill="#2c3850" stroke="#475569" stroke-width="1.5"/>
+    const foulTxt = foulBy >= 0 ? '<text class="foul-label" x="460" y="392" fill="#fcd34d" font-size="12" font-weight="900" text-anchor="middle">⚖️ ' + foulLabel(st.foulType) + ' · ' + (foulBy === 0 ? 'ROJO' : 'AZUL') + '</text>' : '';
+    const strapTxt = strapped ? '<text x="460" y="392" fill="#fde047" font-size="12" font-weight="900" text-anchor="middle"' + (foulBy >= 0 ? ' opacity="0"' : '') + '>🪢 CORREA OFICIAL ATADA</text>' : '';
 
-      <!-- Clavijas laterales (hand pegs) -->
-      <rect x="142" y="226" width="10" height="42" rx="4" fill="#94a3b8" stroke="#1e293b"/>
-      <rect x="768" y="226" width="10" height="42" rx="4" fill="#94a3b8" stroke="#1e293b"/>
-
-      <!-- Almohadilla de PIN IZQUIERDA (GANA ROJO) -->
-      <g>
-        ${pinWinner === 0 ? `<ellipse cx="278" cy="252" rx="92" ry="26" fill="none" stroke="#ef4444" stroke-width="3" opacity="0.7"/><ellipse cx="278" cy="252" rx="108" ry="34" fill="none" stroke="#fca5a5" stroke-width="1.5" opacity="0.4"/>` : ''}
-        <rect x="196" y="240" width="164" height="26" rx="7" fill="${pinWinner === 0 ? '#dc2626' : '#3b1118'}" stroke="#ef4444" stroke-width="${pinWinner === 0 ? 3 : 2}" ${pinWinner === 0 ? 'filter="url(#glowRed)"' : ''}/>
-        <text x="278" y="257" fill="#fff" font-size="11.5" font-weight="900" text-anchor="middle" letter-spacing="0.04em">◀ PIN · GANA ROJO</text>
-      </g>
-
-      <!-- Almohadilla de PIN DERECHA (GANA AZUL) -->
-      <g>
-        ${pinWinner === 1 ? `<ellipse cx="642" cy="252" rx="92" ry="26" fill="none" stroke="#38bdf8" stroke-width="3" opacity="0.7"/><ellipse cx="642" cy="252" rx="108" ry="34" fill="none" stroke="#bae6fd" stroke-width="1.5" opacity="0.4"/>` : ''}
-        <rect x="560" y="240" width="164" height="26" rx="7" fill="${pinWinner === 1 ? '#0284c7' : '#0c2742'}" stroke="#38bdf8" stroke-width="${pinWinner === 1 ? 3 : 2}" ${pinWinner === 1 ? 'filter="url(#glowBlue)"' : ''}/>
-        <text x="642" y="257" fill="#fff" font-size="11.5" font-weight="900" text-anchor="middle" letter-spacing="0.04em">GANA AZUL · PIN ▶</text>
-      </g>
-
-      <!-- Almohadillas centrales de CODO -->
-      <rect x="394" y="256" width="60" height="18" rx="5" fill="${foulBy === 0 ? '#92400e' : '#1e293b'}" stroke="${foulBy === 0 ? '#fbbf24' : '#ef4444'}" stroke-width="2"/>
-      <rect x="466" y="256" width="60" height="18" rx="5" fill="${foulBy === 1 ? '#92400e' : '#1e293b'}" stroke="${foulBy === 1 ? '#fbbf24' : '#38bdf8'}" stroke-width="2"/>
-      <text x="424" y="269" fill="#e2e8f0" font-size="9.5" font-weight="800" text-anchor="middle">CODO ROJO</text>
-      <text x="496" y="269" fill="#e2e8f0" font-size="9.5" font-weight="800" text-anchor="middle">CODO AZUL</text>
-
-      <!-- Aviso de falta de codo sobre la almohadilla afectada -->
-      ${foulBy === 0 ? `<g><circle cx="426" cy="252" r="24" fill="none" stroke="#f59e0b" stroke-width="3" stroke-dasharray="5 3"/><text x="424" y="294" fill="#fcd34d" font-size="10.5" font-weight="900" text-anchor="middle">⚖️ ${foulLabel(st.foulType)} (ROJO)</text></g>` : ''}
-      ${foulBy === 1 ? `<g><circle cx="494" cy="252" r="24" fill="none" stroke="#f59e0b" stroke-width="3" stroke-dasharray="5 3"/><text x="496" y="294" fill="#fcd34d" font-size="10.5" font-weight="900" text-anchor="middle">⚖️ ${foulLabel(st.foulType)} (AZUL)</text></g>` : ''}
-
-      <!-- Antebrazos y manos entrelazadas con Z-ORDER DINÁMICO (el ganador SIEMPRE encima) -->
-      ${blueOnTop
-        ? (renderForearmAndHand(0, false) + renderForearmAndHand(1, true))
-        : (renderForearmAndHand(1, false) + renderForearmAndHand(0, true))
-      }
-
-      <!-- Correa oficial y chispas de tensión -->
-      ${strapHtml}
-      ${sparksHtml}
-
-
-      <!-- Protocolo oficial del árbitro (Grip / Ready / Go / Salida en falso) -->
-      ${refPhase === 'ref_grip' ? `<g transform="translate(460, 128)"><rect x="-205" y="-24" width="410" height="48" rx="12" fill="rgba(120,53,15,0.96)" stroke="#facc15" stroke-width="2.8"/><text x="0" y="7" fill="#fef08a" font-size="16" font-weight="900" text-anchor="middle" letter-spacing="0.08em">⚖️ REFEREE'S GRIP · NO MOVERSE</text></g>` : ''}
-      ${refPhase === 'grip' ? `<g transform="translate(460, 128)"><rect x="-152" y="-22" width="304" height="44" rx="12" fill="rgba(15,23,42,0.92)" stroke="#eab308" stroke-width="2.2"/><text x="0" y="6" fill="#fde047" font-size="16" font-weight="900" text-anchor="middle" letter-spacing="0.08em">🤝 GRIP · CUADRANDO AGARRE</text></g>` : ''}
-      ${refPhase === 'ready' ? `<g transform="translate(460, 128)"><rect x="-118" y="-24" width="236" height="48" rx="12" fill="rgba(120,53,15,0.94)" stroke="#f59e0b" stroke-width="2.6"/><text x="0" y="7" fill="#fef08a" font-size="20" font-weight="900" text-anchor="middle" letter-spacing="0.14em">✋ READY…</text></g>` : ''}
-      ${refPhase === 'go' ? `<g transform="translate(460, 128)"><rect x="-102" y="-26" width="204" height="52" rx="14" fill="rgba(185,28,28,0.95)" stroke="#fef08a" stroke-width="3"/><text x="0" y="9" fill="#ffffff" font-size="24" font-weight="900" text-anchor="middle" letter-spacing="0.14em">💥 ¡GO!</text></g>` : ''}
-      ${refPhase === 'false_start' ? `<g transform="translate(460, 128)"><rect x="-195" y="-24" width="390" height="48" rx="12" fill="rgba(127,29,29,0.95)" stroke="#f59e0b" stroke-width="2.8"/><text x="0" y="7" fill="#fde68a" font-size="16" font-weight="900" text-anchor="middle" letter-spacing="0.07em">⚠ SALIDA EN FALSO · FALTA (${foulBy === 0 ? 'ROJO' : 'AZUL'})</text></g>` : ''}
-
-      <!-- Pastilla de Maniobra Mítica en directo -->
-      ${maneuver && pinWinner === -1 ? `<g transform="translate(460, 56)"><rect x="-185" y="-16" width="370" height="30" rx="15" fill="${maneuver.by === 0 ? 'rgba(153,27,27,0.95)' : 'rgba(3,105,161,0.95)'}" stroke="#facc15" stroke-width="2"/><text x="0" y="4" fill="#fef08a" font-size="12.5" font-weight="900" text-anchor="middle" letter-spacing="0.06em">${maneuver.icon} ${maneuver.label.toUpperCase()} · ${esc((maneuver.by === 0 ? nameA : nameB).slice(0, 16))}</text></g>` : ''}
-
-      <!-- Insignias superiores de Pin o Correa -->
-      ${pinBanner}
-      ${strapped && pinWinner === -1 ? `<g transform="translate(460, 56)"><rect x="-98" y="-14" width="196" height="25" rx="12" fill="#422006" stroke="#eab308" stroke-width="1.8"/><text x="0" y="3" fill="#fde047" font-size="11.5" font-weight="900" text-anchor="middle">🪢 CORREA OFICIAL ATADA</text></g>` : ''}
-
-      <!-- Telemetría inferior y barra de dominio dual -->
-      <text x="86" y="360" fill="#f87171" font-size="12.5" font-weight="900">ROJO ${domPctA}%</text>
-      <text x="460" y="360" fill="#94a3b8" font-size="12" font-weight="800" text-anchor="middle">ÁNGULO: <tspan fill="#f8fafc">${Math.round(angle)}°</tspan>  ·  TENSIÓN: <tspan fill="${stressColor(tension)}">${Math.round(tension)}%</tspan></text>
-      <text x="834" y="360" fill="#38bdf8" font-size="12.5" font-weight="900" text-anchor="end">AZUL ${domPctB}%</text>
-
-      <rect x="86" y="370" width="748" height="10" rx="5" fill="#0284c7"/>
-      <rect x="86" y="370" width="${Math.round(748 * domPctA / 100)}" height="10" rx="5" fill="#ef4444"/>
-      <line x1="460" y1="367" x2="460" y2="383" stroke="#f8fafc" stroke-width="2.5"/>
-    </svg>`;
+    return '<svg class="arm-table-svg" viewBox="0 0 920 420" role="img" aria-label="Mesa oficial de pulsos en directo" data-angle="' + angle + '" data-ratio-a="' + (humA / forA).toFixed(3) + '" data-ratio-b="' + (humB / forB).toFixed(3) + '">' +
+      '<defs>' +
+      '<linearGradient id="tblSurface" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="#26324a"/><stop offset="100%" stop-color="#0f1521"/></linearGradient>' +
+      '<linearGradient id="jerseyRed" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="#b91c1c"/><stop offset="100%" stop-color="#450a0a"/></linearGradient>' +
+      '<linearGradient id="jerseyBlue" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="#0369a1"/><stop offset="100%" stop-color="#082f49"/></linearGradient>' +
+      '<radialGradient id="spotCenter" cx="50%" cy="45%" r="55%"><stop offset="0%" stop-color="' + arcColor + '" stop-opacity="' + (0.12 + (tension / 100) * 0.22).toFixed(2) + '"/><stop offset="100%" stop-color="#080b12" stop-opacity="0"/></radialGradient>' +
+      '<filter id="glowRed" x="-30%" y="-30%" width="160%" height="160%"><feDropShadow dx="0" dy="0" stdDeviation="6" flood-color="#ef4444" flood-opacity="0.85"/></filter>' +
+      '<filter id="glowBlue" x="-30%" y="-30%" width="160%" height="160%"><feDropShadow dx="0" dy="0" stdDeviation="6" flood-color="#38bdf8" flood-opacity="0.85"/></filter>' +
+      '</defs>' +
+      '<rect x="0" y="0" width="920" height="420" rx="16" fill="#080b12"/>' +
+      '<rect x="0" y="0" width="920" height="420" rx="16" fill="url(#spotCenter)"/>' +
+      '<text x="24" y="28" fill="#f87171" font-size="14" font-weight="900">🔴 ' + esc(nameA.slice(0, 26)) + '</text>' +
+      '<text x="460" y="28" fill="#eab308" font-size="12.5" font-weight="900" text-anchor="middle" letter-spacing="0.14em">MESA OFICIAL WAF · BRAZO ' + armLabel + '</text>' +
+      '<text x="896" y="28" fill="#38bdf8" font-size="14" font-weight="900" text-anchor="end">' + esc(nameB.slice(0, 26)) + ' 🔵</text>' +
+      // arco de ángulo (detrás de los brazos)
+      '<path d="' + arcPath(460, pivY, arcR, -80, 80) + '" fill="none" stroke="#1e293b" stroke-width="5" stroke-linecap="round"/>' +
+      (Math.abs(angle) >= 2 ? '<path d="' + arcPath(460, pivY, arcR, Math.min(0, angle), Math.max(0, angle)) + '" fill="none" stroke="' + arcColor + '" stroke-width="5.5" stroke-linecap="round"/>' : '') +
+      '<line x1="460" y1="104" x2="460" y2="116" stroke="#eab308" stroke-width="2.5"/>' +
+      '<circle cx="' + f1(nxP) + '" cy="' + f1(nyP) + '" r="5.5" fill="' + arcColor + '" stroke="#fff" stroke-width="2"/>' +
+      renderBody(0) + renderBody(1) +
+      // mesa
+      '<path d="M 150 268 L 770 268 L 812 344 L 108 344 Z" fill="url(#tblSurface)" stroke="#334155" stroke-width="2.5"/>' +
+      '<rect x="150" y="264" width="620" height="9" rx="4" fill="#2c3850" stroke="#475569" stroke-width="1.5"/>' +
+      '<rect x="176" y="222" width="10" height="46" rx="4" fill="#94a3b8" stroke="#1e293b"/>' +
+      '<rect x="734" y="222" width="10" height="46" rx="4" fill="#94a3b8" stroke="#1e293b"/>' +
+      pad(0) + pad(1) +
+      // almohadillas de codo (se desplazan con el codo, sin texto encima)
+      '<rect x="' + f1(exA - 28) + '" y="272" width="56" height="16" rx="5" fill="' + (foulBy === 0 ? '#92400e' : '#1e293b') + '" stroke="' + (foulBy === 0 ? '#fbbf24' : '#ef4444') + '" stroke-width="2"/>' +
+      '<rect x="' + f1(exB - 28) + '" y="272" width="56" height="16" rx="5" fill="' + (foulBy === 1 ? '#92400e' : '#1e293b') + '" stroke="' + (foulBy === 1 ? '#fbbf24' : '#38bdf8') + '" stroke-width="2"/>' +
+      (foulBy === 0 ? '<circle cx="' + f1(exA) + '" cy="' + f1(eyA) + '" r="22" fill="none" stroke="#f59e0b" stroke-width="3" stroke-dasharray="5 3"/>' : '') +
+      (foulBy === 1 ? '<circle cx="' + f1(exB) + '" cy="' + f1(eyB) + '" r="22" fill="none" stroke="#f59e0b" stroke-width="3" stroke-dasharray="5 3"/>' : '') +
+      (blueOnTop ? renderForearm(0, false) + renderForearm(1, true) : renderForearm(1, false) + renderForearm(0, true)) +
+      strapHtml + sparksHtml +
+      // etiquetas limpias bajo la mesa (nunca se solapan con brazos ni codos)
+      '<text class="pad-label pad-label-red" x="296" y="372" fill="' + (pinWinner === 0 ? '#fecaca' : '#f87171') + '" font-size="12.5" font-weight="900" text-anchor="middle">◀ PIN · GANA ROJO</text>' +
+      '<text class="pad-label pad-label-blue" x="624" y="372" fill="' + (pinWinner === 1 ? '#bae6fd' : '#38bdf8') + '" font-size="12.5" font-weight="900" text-anchor="middle">GANA AZUL · PIN ▶</text>' +
+      '<text x="460" y="372" fill="#94a3b8" font-size="12" font-weight="800" text-anchor="middle">ÁNGULO: <tspan fill="#f8fafc">' + Math.round(angle) + '°</tspan> · TENSIÓN: <tspan fill="' + stressColor(tension) + '">' + Math.round(tension) + '%</tspan></text>' +
+      foulTxt + strapTxt +
+      domHtml + manHtml +
+      '</svg>';
   }
 
   // Mapa anatómico de tensión del brazo (Húmero/Hombro, Tendón del bíceps, Codo, Antebrazo/Pronador, Muñeca/Mano)
