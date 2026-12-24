@@ -165,6 +165,7 @@
       edition,
       format,
       arm,
+      runningFoul: !!opts.runningFoul,
       order,
       participantIds: ordered.map((p) => p.id),
       seeds,

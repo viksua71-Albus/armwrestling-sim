@@ -503,3 +503,27 @@ dialog.modal::backdrop { background: rgba(5, 7, 11, 0.78); backdrop-filter: blur
 .mc-verdict.pending { background: rgba(245, 158, 11, 0.14); color: #fde68a; border: 1px dashed #f59e0b; }
 .mc-verdict.ok { background: rgba(34, 197, 94, 0.18); color: #86efac; border: 1px solid #22c55e; }
 .mc-verdict.danger { background: rgba(220, 38, 38, 0.24); color: #fecaca; border: 1px solid #ef4444; }
+
+/* v1.6: Control de Muñeca, reservas musculares, revisión arbitral, Running Foul */
+.hand-ctrl-bar { margin: 8px auto 4px; max-width: 760px; }
+.hc-head { display: flex; justify-content: space-between; align-items: center; gap: 10px; font-size: 12px; font-weight: 800; margin-bottom: 4px; }
+.hc-head b { color: #fde68a; letter-spacing: 0.06em; }
+.hc-a { color: #fca5a5; } .hc-b { color: #7dd3fc; }
+.hc-a.cracked, .hc-b.cracked { color: #fb923c; text-shadow: 0 0 8px rgba(251,146,60,0.7); }
+.hc-track { position: relative; height: 12px; border-radius: 999px; background: linear-gradient(90deg, #0369a1, #0c4a6e); overflow: hidden; border: 1px solid #334155; }
+.hc-fill-a { height: 100%; background: linear-gradient(90deg, #991b1b, #ef4444); transition: width 0.35s ease; }
+.hc-mark { position: absolute; top: 0; width: 2px; height: 100%; background: rgba(253,224,71,0.8); }
+.hc-mark.l { left: 22.5%; } .hc-mark.r { left: 77.5%; }
+.mus-hud { margin-top: 6px; display: flex; flex-direction: column; gap: 2px; min-width: 150px; }
+.mus-row { display: grid; grid-template-columns: 46px 1fr 32px; align-items: center; gap: 5px; font-size: 10.5px; color: #cbd5e1; }
+.mus-track { height: 6px; border-radius: 999px; background: #1e293b; overflow: hidden; }
+.mus-fill { height: 100%; background: linear-gradient(90deg, #22c55e, #84cc16); transition: width 0.3s; }
+.mus-fill.low { background: linear-gradient(90deg, #f97316, #ef4444); }
+.mus-row b { text-align: right; font-variant-numeric: tabular-nums; }
+.pump-tag { font-size: 10.5px; font-weight: 900; color: #fb923c; }
+.ref-review-banner { margin: 0 auto 8px; max-width: 720px; text-align: center; padding: 8px 16px; border-radius: 12px; font-weight: 900; letter-spacing: 0.05em; font-size: 14px; }
+.ref-review-banner.pending { background: rgba(30,41,59,0.95); color: #fde68a; border: 2px dashed #eab308; animation: cdxTag 1s ease-in-out infinite; }
+.ref-review-banner.verdict { background: rgba(6,78,59,0.9); color: #bbf7d0; border: 2px solid #22c55e; }
+.ref-review-banner.verdict.elbow_foul { background: rgba(127,29,29,0.92); color: #fecaca; border-color: #ef4444; }
+.ref-review-banner.verdict.restart { background: rgba(120,53,15,0.92); color: #fde68a; border-color: #f59e0b; }
+.ref-review-banner.running { background: rgba(120,53,15,0.92); color: #fef08a; border: 2px solid #facc15; }

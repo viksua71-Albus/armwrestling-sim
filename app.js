@@ -406,13 +406,37 @@
         }
       };
 
-      r.steps.forEach((st) => {
+      const attempts = (r.attempts && r.attempts.length) ? r.attempts : [{ start: 0, review: null }];
+      const attemptOf = (idx) => { let k = 0; attempts.forEach((a, j) => { if (idx >= a.start) k = j; }); return k; };
+      const extra = (st) => ({ handCtrl: st.handCtrl != null ? st.handCtrl : 0, cracked: st.cracked != null ? st.cracked : null, muscles: st.muscles || null, pump: st.pump || null, foulType: st.foulType || null, fouls: st.fouls || null });
+      r.steps.forEach((st, stIdx) => {
         if (st.event === 'medical_stop' && r.medCheck && r.medCheck.verdict === 'tko') {
           // Cero spoilers: primero los 3 controles médicos sin revelar el TKO hasta el último instante
           pushMedCheckStages(r.medCheck, st.angle, st.strapped, true, st.note);
           return;
         }
         const isEnd = st.event === 'pin' || st.event === 'foul_loss' || st.event === 'medical_stop';
+        const ai = attemptOf(stIdx);
+        const rv = attempts[ai] ? attempts[ai].review : null;
+        const continues = ai < attempts.length - 1;
+        if (isEnd && rv) {
+          // 📺 Revisión arbitral: sin spoilers — ni marcador ni ganador hasta el veredicto
+          trace.push({ angle: st.angle, forceKgA: st.forceKgA || 0, forceKgB: st.forceKgB || 0, event: st.event, flashPin: false, maneuver: st.maneuver || null });
+          const base = { refPhase: null, round: r.round, styles: r.styles, angle: st.angle, strapped: st.strapped, tension: st.tension,
+            maneuver: st.maneuver || null, forceKgA: st.forceKgA || 0, forceKgB: st.forceKgB || 0, roundTrace: trace.slice() };
+          flat.push(Object.assign({}, base, extra(st), { kind: 'review_pending', review: rv, reviewStage: 0, foulBy: -1, pinWinner: -1, scores: scores.slice(), text: `📺 REVISIÓN ARBITRAL EN CURSO · Comprobando pad y codo… (${rv.reason})` }));
+          const isFinalAttempt = !continues;
+          if (isFinalAttempt) scores[r.winner]++;
+          let vText = rv.text;
+          if (rv.verdict === 'elbow_foul') vText += rv.outcome === 'round_lost' ? ` · 2.ª falta: la ronda es para ${res.fighters[r.winner].name}.` : ` · +1 falta oficial, se repite el agarre.`;
+          if (rv.verdict === 'restart') vText += ` · Se repite el agarre.`;
+          if (isFinalAttempt && rv.verdict !== 'elbow_foul') vText += ` Ronda para ${res.fighters[r.winner].name}.`;
+          flat.push(Object.assign({}, base, extra(st), { kind: 'review_verdict', review: rv, reviewStage: 1,
+            foulBy: rv.verdict === 'elbow_foul' && rv.foulBy != null ? rv.foulBy : -1,
+            pinWinner: isFinalAttempt && st.event === 'pin' && rv.verdict === 'pin_valid' ? r.winner : -1,
+            scores: scores.slice(), isRoundEnd: isFinalAttempt, text: vText }));
+          return;
+        }
         if (isEnd) scores[r.winner]++;
         trace.push({
           angle: st.angle, forceKgA: st.forceKgA || 0, forceKgB: st.forceKgB || 0,
@@ -420,6 +444,7 @@
         });
         flat.push({
           kind: st.event, refPhase: st.refPhase || null, round: r.round, styles: r.styles, angle: st.angle, strapped: st.strapped,
+          handCtrl: st.handCtrl != null ? st.handCtrl : 0, cracked: st.cracked != null ? st.cracked : null, muscles: st.muscles || null, pump: st.pump || null, foulType: st.foulType || null, fouls: st.fouls || null,
           tension: st.tension, foulBy: st.foulBy != null ? st.foulBy : -1,
           pinWinner: st.event === 'pin' ? r.winner : -1,
           maneuver: st.maneuver || null,
@@ -430,6 +455,9 @@
           text: st.note
         });
         if (st.event === 'false_start') {
+          pushRefSequence(r, true);
+        }
+        if (st.event === 'review_restart') {
           pushRefSequence(r, true);
         }
       });
@@ -556,6 +584,7 @@
     const res = SIM.simulateMatch(profA, profB, {
       arm: opts.arm || 'D',
       bestOf: opts.bestOf || 3,
+      runningFoul: opts.runningFoul != null ? !!opts.runningFoul : !!($('#chk-running-foul') && $('#chk-running-foul').checked),
       stateA: profA.career,
       stateB: profB.career
     });
@@ -697,6 +726,40 @@
       }
     }
 
+    // v1.6: Control de Muñeca + reservas musculares + revisión arbitral
+    const hcBar = $('#hand-ctrl-bar');
+    if (hcBar) {
+      const hc = cur.handCtrl != null ? cur.handCtrl : 0;
+      const aShare = Math.round((100 - hc) / 2);
+      const labA = hc <= -55 ? 'Muñeca doblada' : hc >= 55 ? 'Muñeca abierta' : 'Neutra';
+      const labB = hc >= 55 ? 'Muñeca doblada' : hc <= -55 ? 'Muñeca abierta' : 'Neutra';
+      hcBar.innerHTML = `<div class="hc-head"><span class="hc-a ${cur.cracked === 0 ? 'cracked' : ''}">${esc(profA.name)} · ${labA}</span><b>🖐 CONTROL DE MUÑECA (${hc > 0 ? '+' : ''}${Math.round(hc)})</b><span class="hc-b ${cur.cracked === 1 ? 'cracked' : ''}">${labB} · ${esc(profB.name)}</span></div>
+        <div class="hc-track"><div class="hc-fill-a" style="width:${aShare}%"></div><div class="hc-mark l"></div><div class="hc-mark r"></div></div>`;
+    }
+    const musHud = (m, pump) => {
+      const mm = m || { grip: 100, wrist: 100, bicep: 100 };
+      const row = (lbl, v) => `<div class="mus-row"><span>${lbl}</span><div class="mus-track"><div class="mus-fill ${v < 32 ? 'low' : ''}" style="width:${v}%"></div></div><b>${v}%</b></div>`;
+      return row('Agarre', mm.grip) + row('Muñeca', mm.wrist) + row('Bíceps', mm.bicep) + (pump ? '<div class="pump-tag">🔥 Forearm Pump</div>' : '');
+    };
+    let mSrc = cur;
+    if (!cur.muscles) {
+      const upto = rp ? flatSteps.length : Math.max(0, stepPtr);
+      for (let k = Math.min(upto, flatSteps.length - 1); k >= 0; k--) { if (flatSteps[k].muscles && flatSteps[k].round === cur.round) { mSrc = flatSteps[k]; break; } }
+    }
+    const mA = $('#mus-hud-a'), mB = $('#mus-hud-b');
+    if (mA && mB) {
+      const mm = mSrc.muscles || null;
+      mA.innerHTML = musHud(mm ? mm[0] : null, mSrc.pump && mSrc.pump[0]);
+      mB.innerHTML = musHud(mm ? mm[1] : null, mSrc.pump && mSrc.pump[1]);
+    }
+    const rvBar = $('#ref-review-banner');
+    if (rvBar) {
+      if (cur.kind === 'review_pending') { rvBar.className = 'ref-review-banner pending'; rvBar.textContent = '📺 REVISIÓN ARBITRAL EN CURSO · Comprobando pad y codo…'; }
+      else if (cur.kind === 'review_verdict') { rvBar.className = 'ref-review-banner verdict ' + cur.review.verdict; rvBar.textContent = cur.review.text; }
+      else if (cur.kind === 'running_foul') { rvBar.className = 'ref-review-banner running'; rvBar.textContent = `⚡ RUNNING FOUL (sigue el pulso) · Faltas ${esc(cur.foulBy === 0 ? profA.name : profB.name)}: ${cur.fouls ? cur.fouls[cur.foulBy] : 1}/2`; }
+      else rvBar.className = 'ref-review-banner hidden';
+    }
+
     $('#table-svg-wrap').innerHTML = TBL.renderTableSVG({
       angle: cur.angle,
       strapped: cur.strapped,
@@ -707,6 +770,7 @@
       fighterB: profB,
       arm: res.summary.arm,
       foulBy: cur.foulBy,
+      foulType: cur.foulType || null,
       pinWinner: cur.pinWinner,
       refPhase: cur.refPhase || null,
       maneuver: cur.maneuver || null,
@@ -773,6 +837,8 @@
       else if (cur.kind === 'strap') { AUDIO.strapClick(); AUDIO.speak('¡Slip! Se ata la correa oficial.'); }
       else if (cur.kind === 'false_start' || cur.kind === 'foul_warn') AUDIO.whistle();
       else if (cur.kind === 'foul_loss') AUDIO.foulBuzzer();
+      else if (cur.kind === 'running_foul') AUDIO.whistle();
+      else if (cur.kind === 'review_verdict' && cur.review && cur.review.verdict === 'elbow_foul') AUDIO.whistle();
       else if (cur.kind === 'pin') AUDIO.pinThud();
       else if (Math.abs(cur.angle || 0) >= 55) AUDIO.crowdSwell(Math.abs(cur.angle));
     }
@@ -782,7 +848,9 @@
     }
     renderFightView();
     if (am.playing) {
-      const delay = Math.max(80, Number($('#sel-speed').value) || 280);
+      let delay = Math.max(80, Number($('#sel-speed').value) || 280);
+      const shown = am.flatSteps[am.stepPtr];
+      if (shown && shown.kind === 'review_pending') delay = Math.max(500, Math.round(1500 * delay / 280));
       am.timer = setTimeout(advanceStep, delay);
     }
   }
@@ -839,6 +907,7 @@
         </div>
         <div class="muted">Duración total en mesa: <b>${s.durationSec} s</b> · Correas atadas: <b>${s.strapCount}</b> · Faltas totales: <b>${s.totalFouls}</b> · Salidas en falso: <b>${s.falseStartCount || 0}</b></div>
         ${(s.maneuvers && s.maneuvers.length) ? `<div class="man-pills" style="margin-top:8px">${s.maneuvers.map((m) => `<span class="badge gold">${m.icon} ${esc(m.label)} · ${esc(m.byName)} (R${m.round})</span>`).join('')}</div>` : ''}
+        <div class="man-pills" id="summary-waf-detail" style="margin-top:8px">${[0, 1].map((i) => { const ft = s.medical[i].foulTypes || {}; const parts = Object.keys(ft).filter((k) => ft[k] > 0).map((k) => `${SIM.FOUL_TYPES[k].label} ×${ft[k]}`); const me = s.medical[i].musclesEnd; return `<span class="badge ${i === 0 ? 'danger' : 'blue'}">${esc(res.fighters[i].name)} · Faltas WAF: ${parts.length ? esc(parts.join(', ')) : 'ninguna'}${me ? ` · Agarre ${me.grip}% / Muñeca ${me.wrist}% / Bíceps ${me.bicep}%` : ''}${s.medical[i].forearmPump ? ' · 🔥 Forearm Pump' : ''}</span>`; }).join('')}<span class="badge">⚡ Running Foul: ${s.runningFoul ? `ON (${s.runningFoulCount || 0})` : 'OFF'}</span>${res.rounds.filter((rd) => (rd.attempts || []).some((a) => a.review)).map((rd) => `<span class="badge warn">📺 R${rd.round}: ${(rd.attempts || []).filter((a) => a.review).map((a) => esc(a.review.text)).join(' → ')}</span>`).join('')}</div>
       </div>
       <div class="med-grid">${cards}</div>
       <div class="card">
@@ -1191,7 +1260,7 @@
     const profA = getProfileById(m.slots[0]), profB = getProfileById(m.slots[1]);
     if (!profA || !profB) return;
     const res = SIM.simulateMatch(profA, profB, {
-      arm: t.arm, bestOf: m.bestOf, stateA: profA.career, stateB: profB.career
+      arm: t.arm, bestOf: m.bestOf, runningFoul: !!t.runningFoul, stateA: profA.career, stateB: profB.career
     });
     await commitMatchOutcome(res, profA, profB, { tourneyMatchId: m.id, context: `${t.edition} · ${m.label}` });
   }
@@ -1232,6 +1301,7 @@
     if (!profA || !profB) { state.broadcast.active = false; setView('tourney'); return; }
     $('#broadcast-label').textContent = `📺 RETRANSMISIÓN EN DIRECTO · ${state.tourney.edition} · ${m.label}`;
     launchMatch(profA, profB, {
+      runningFoul: !!state.tourney.runningFoul,
       arm: state.tourney.arm,
       bestOf: m.bestOf,
       tourneyMatchId: m.id,
@@ -1451,7 +1521,8 @@
         format: $('#bulk-t-format').value,
         arm: $('#bulk-t-arm').value,
         order: $('#bulk-t-order').value,
-        edition: ($('#bulk-t-edition').value || '').trim() || ('Edición #' + state.nextEdition)
+        edition: ($('#bulk-t-edition').value || '').trim() || ('Edición #' + state.nextEdition),
+        runningFoul: !!($('#t-running-foul') && $('#t-running-foul').checked)
       });
       setView('tourney');
     } else {
@@ -1591,6 +1662,10 @@
       }
     });
 
+    const syncRf = (src, dst) => { const a = $(src), b = $(dst); if (a && b) a.addEventListener('change', () => { b.checked = a.checked; }); };
+    syncRf('#chk-running-foul', '#chk-running-foul-arena');
+    syncRf('#chk-running-foul-arena', '#chk-running-foul');
+
     $('#btn-play-toggle').addEventListener('click', () => {
       const am = state.activeMatch;
       if (!am || am.committed) return;
@@ -1660,7 +1735,8 @@
         format: $('#t-format').value,
         arm: $('#t-arm').value,
         order: $('#t-order').value,
-        edition: ($('#t-edition').value || '').trim() || ('Edición #' + state.nextEdition)
+        edition: ($('#t-edition').value || '').trim() || ('Edición #' + state.nextEdition),
+        runningFoul: !!($('#t-running-foul') && $('#t-running-foul').checked)
       });
     });
 
@@ -1672,6 +1748,7 @@
         const pA = getProfileById(m.slots[0]), pB = getProfileById(m.slots[1]);
         if (!pA || !pB) return;
         launchMatch(pA, pB, {
+          runningFoul: !!state.tourney.runningFoul,
           arm: state.tourney.arm,
           bestOf: m.bestOf,
           tourneyMatchId: m.id,

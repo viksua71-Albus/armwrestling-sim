@@ -81,6 +81,9 @@
 
   // Mesa de pulsos SVG estilo retransmisión (920×400)
   // angle: -90 (Pin Rojo / gana A a la izquierda) .. 0 (centro) .. +90 (Pin Azul / gana B a la derecha)
+  const FOUL_SHORT = { elbow_off: 'CODO FUERA DEL PAD', losing_foul: 'POSICIÓN PERDEDORA', shoulder_below: 'HOMBRO BAJO LA MESA', intentional_slip: 'SLIP INTENCIONADO' };
+  function foulLabel(t) { return FOUL_SHORT[t] || 'FALTA DE CODO'; }
+
   function renderTableSVG(st) {
     st = st || {};
     const angle = clamp(Number(st.angle) || 0, -90, 90);
@@ -335,8 +338,8 @@
       <text x="496" y="269" fill="#e2e8f0" font-size="9.5" font-weight="800" text-anchor="middle">CODO AZUL</text>
 
       <!-- Aviso de falta de codo sobre la almohadilla afectada -->
-      ${foulBy === 0 ? `<g><circle cx="426" cy="252" r="24" fill="none" stroke="#f59e0b" stroke-width="3" stroke-dasharray="5 3"/><text x="424" y="294" fill="#fcd34d" font-size="11" font-weight="900" text-anchor="middle">⚖️ FALTA DE CODO (ROJO)</text></g>` : ''}
-      ${foulBy === 1 ? `<g><circle cx="494" cy="252" r="24" fill="none" stroke="#f59e0b" stroke-width="3" stroke-dasharray="5 3"/><text x="496" y="294" fill="#fcd34d" font-size="11" font-weight="900" text-anchor="middle">⚖️ FALTA DE CODO (AZUL)</text></g>` : ''}
+      ${foulBy === 0 ? `<g><circle cx="426" cy="252" r="24" fill="none" stroke="#f59e0b" stroke-width="3" stroke-dasharray="5 3"/><text x="424" y="294" fill="#fcd34d" font-size="10.5" font-weight="900" text-anchor="middle">⚖️ ${foulLabel(st.foulType)} (ROJO)</text></g>` : ''}
+      ${foulBy === 1 ? `<g><circle cx="494" cy="252" r="24" fill="none" stroke="#f59e0b" stroke-width="3" stroke-dasharray="5 3"/><text x="496" y="294" fill="#fcd34d" font-size="10.5" font-weight="900" text-anchor="middle">⚖️ ${foulLabel(st.foulType)} (AZUL)</text></g>` : ''}
 
       <!-- Antebrazos y manos entrelazadas con Z-ORDER DINÁMICO (el ganador SIEMPRE encima) -->
       ${blueOnTop
@@ -479,7 +482,7 @@
     const markers = steps.map((s, i) => {
       let tag = '', col = '#eab308';
       if (s.event === 'strap') { tag = 'STRAP'; col = '#facc15'; }
-      else if (s.event === 'foul_warn' || s.event === 'foul_loss') { tag = 'FALTA'; col = '#f97316'; }
+      else if (s.event === 'foul_warn' || s.event === 'foul_loss' || s.event === 'running_foul') { tag = s.event === 'running_foul' ? 'RUN.FOUL' : s.foulType ? foulLabel(s.foulType).split(' ')[0] : 'FALTA'; col = '#f97316'; }
       else if (s.event === 'pin') { tag = s.flashPin ? 'FLASH PIN' : 'PIN'; col = '#22c55e'; }
       else if (s.event === 'medical_stop') { tag = 'TKO'; col = '#ef4444'; }
       if (!tag) return '';

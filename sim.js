@@ -173,13 +173,33 @@
     };
   }
 
-  function chooseStyle(f, opp, stamina, rng) {
+  // v1.6: 4 faltas oficiales WAF
+  const FOUL_TYPES = {
+    elbow_off: { id: 'elbow_off', label: 'Codo fuera del pad', short: 'CODO FUERA DEL PAD', icon: '⚖️' },
+    losing_foul: { id: 'losing_foul', label: 'Falta en posición perdedora', short: 'FALTA EN POSICIÓN PERDEDORA', icon: '🚫' },
+    shoulder_below: { id: 'shoulder_below', label: 'Hombro bajo la mesa', short: 'HOMBRO BAJO LA MESA', icon: '⬇️' },
+    intentional_slip: { id: 'intentional_slip', label: 'Slip intencionado en posición perdedora', short: 'SLIP INTENCIONADO', icon: '🪢' }
+  };
+  const REVIEW_TEXT = {
+    pin_valid: '✅ Revisión arbitral: Pin válido, codo dentro del pad',
+    elbow_foul: '⚖️ Revisión arbitral: codo levantado en el Pin — falta oficial',
+    restart: '🔄 Revisión arbitral: acción dudosa — se repite el agarre'
+  };
+
+  function chooseStyle(f, opp, stamina, rng, pump) {
     const scores = {
       toproll: f.styleAffinity.toproll + (f.leverCm > opp.leverCm ? 6 : -2) + (rng() - 0.5) * 14,
       hook: f.styleAffinity.hook + (f.bicepCm > opp.bicepCm ? 5 : -2) + (stamina < 0.65 ? -4 : 3) + (rng() - 0.5) * 14,
       press: f.styleAffinity.press + (stamina < 0.55 ? 8 : 0) + (rng() - 0.5) * 16
     };
-    return Object.keys(scores).sort((a, b) => scores[b] - scores[a])[0];
+    let best = Object.keys(scores).sort((a, b) => scores[b] - scores[a])[0];
+    // 🔥 Forearm Pump: la IA cambia automáticamente de estilo si perdió agarre/muñeca
+    if (pump && pump.pump) {
+      if (pump.lastStyle === 'toproll' && best === 'toproll') best = scores.hook >= scores.press ? 'hook' : 'press';
+      else if (pump.lastStyle === 'hook' && best === 'hook') best = scores.toproll >= scores.press ? 'toproll' : 'press';
+      else if (best === pump.lastStyle) best = best === 'press' ? 'hook' : 'press';
+    }
+    return best;
   }
 
   function styleBonus(sA, sB) {
@@ -211,6 +231,19 @@
     ];
     // En Supermatch (Bo5/Bo7), la fatiga acumulada de agarre/antebrazo se arrastra entre rondas
     const gripFatigue = [0, 0];
+    // v1.6: 3 reservas musculares independientes (0..1) que se arrastran entre rondas
+    const mus = [0, 1].map((i) => ({ grip: stamina[i], wrist: stamina[i], bicep: stamina[i] }));
+    const pumpCarry = [false, false];
+    const lastStyle = [null, null];
+    const styleSwitches = [];
+    const foulTypes = [{ elbow_off: 0, losing_foul: 0, shoulder_below: 0, intentional_slip: 0 }, { elbow_off: 0, losing_foul: 0, shoulder_below: 0, intentional_slip: 0 }];
+    let runningFoulCount = 0;
+    let reviewCount = 0;
+    let crackedCount = 0;
+    const runningFoulOn = !!opts.runningFoul;
+    const musSnap = () => mus.map((m) => ({ grip: Math.round(m.grip * 100), wrist: Math.round(m.wrist * 100), bicep: Math.round(m.bicep * 100) }));
+    const pumpNow = () => [mus[0].grip < 0.32 || mus[0].wrist < 0.32, mus[1].grip < 0.32 || mus[1].wrist < 0.32];
+    const avgStam = (i) => (mus[i].grip + mus[i].wrist + mus[i].bicep) / 3;
 
     const med = [
       { bicepTendon: 0, elbowStrain: 0, wristPronator: 0, humerusRisk: 0, fouls: 0, foulRoundsLost: 0, peakForceKg: 0 },
@@ -235,11 +268,25 @@
     while (scores[0] < pinsToWin && scores[1] < pinsToWin && roundNum < bestOf + 4) {
       roundNum++;
       const styles = [
-        chooseStyle(fighters[0], fighters[1], stamina[0], rng),
-        chooseStyle(fighters[1], fighters[0], stamina[1], rng)
+        chooseStyle(fighters[0], fighters[1], avgStam(0), rng, { pump: pumpCarry[0], lastStyle: lastStyle[0] }),
+        chooseStyle(fighters[1], fighters[0], avgStam(1), rng, { pump: pumpCarry[1], lastStyle: lastStyle[1] })
       ];
+      for (let i = 0; i < 2; i++) {
+        if (pumpCarry[i] && lastStyle[i] && styles[i] !== lastStyle[i]) {
+          styleSwitches.push({ round: roundNum, by: i, byName: fighters[i].name, from: lastStyle[i], to: styles[i] });
+        }
+      }
+      if (roundNum > 1 && (pumpCarry[0] || pumpCarry[1])) {
+        events.push({ type: 'pump', round: roundNum, text: `Ronda ${roundNum}: 🔥 Forearm Pump — ${[0, 1].filter((i) => pumpCarry[i]).map((i) => fighters[i].name).join(' y ')} llega(n) con el antebrazo acalambrado y adapta(n) su estilo.` });
+      }
+      lastStyle[0] = styles[0]; lastStyle[1] = styles[1];
+      const roundAttempts = [];
+      let handCtrl = 0;
+      let attempt = 0;
 
       let strapped = false;
+      let refGrip = false;
+      let review = null;
       const roundFouls = [0, 0];
       let angle = 0;
       let roundWinner = null;
@@ -249,6 +296,15 @@
       let peakTension = 0;
       let stepIdx = 0;
       let slipTriggered = false;
+      let cracked = -1;
+      let lastF0 = 0, lastF1 = 0, lastTension = 0;
+      const mkStep = (o) => Object.assign({
+        tick: stepIdx, angle: 0, strapped, tension: round1(lastTension),
+        forceKgA: lastF0, forceKgB: lastF1,
+        stamina: [Math.round(avgStam(0) * 100), Math.round(avgStam(1) * 100)],
+        muscles: musSnap(), pump: pumpNow(), handCtrl: round1(handCtrl), cracked: cracked >= 0 ? cracked : null,
+        fouls: roundFouls.slice()
+      }, o);
 
       events.push({
         type: 'round_start',
@@ -266,8 +322,10 @@
       const boScale = bestOf === 7 ? 0.42 : bestOf === 5 ? 0.52 : bestOf === 3 ? 0.68 : 0.95;
 
 
+      for (attempt = 0; attempt < 3; attempt++) {
+      roundAttempts.push({ start: steps.length, review: null });
+      roundWinner = null; isFlashPin = false; roundMethod = 'Pin';
       // Protocolo del árbitro: posible disputa de agarre (Referee's Grip) y Salida en falso (False Start)
-      let refGrip = false;
       const gripBattleProb = opts.forceRefGrip && roundNum === 1 ? 1.0 : 0.16;
       if (rng() < gripBattleProb) {
         refGrip = true;
@@ -276,7 +334,7 @@
         steps.push({
           tick: stepIdx, angle: 0, strapped, tension: 36,
           forceKgA: round1(powerBase[0] * 0.36), forceKgB: round1(powerBase[1] * 0.36),
-          stamina: [Math.round(stamina[0] * 100), Math.round(stamina[1] * 100)],
+          stamina: [Math.round(avgStam(0) * 100), Math.round(avgStam(1) * 100)], muscles: musSnap(), pump: pumpNow(), handCtrl: round1(handCtrl), cracked: cracked >= 0 ? cracked : null, fouls: roundFouls.slice(),
           event: 'ref_grip_imposed', refPhase: 'ref_grip', refGrip: true,
           note: "⚖️ ¡REFEREE'S GRIP! Disputa en el agarre: el árbitro impone el agarre oficial WAF. ¡Prohibido moverse hasta el ¡GO!!"
         });
@@ -307,7 +365,7 @@
               steps.push({
                 tick: stepIdx, angle: 0, strapped, tension: 30,
                 forceKgA: round1(powerBase[0] * 0.35), forceKgB: round1(powerBase[1] * 0.35),
-                stamina: [Math.round(stamina[0] * 100), Math.round(stamina[1] * 100)],
+                stamina: [Math.round(avgStam(0) * 100), Math.round(avgStam(1) * 100)], muscles: musSnap(), pump: pumpNow(), handCtrl: round1(handCtrl), cracked: cracked >= 0 ? cracked : null, fouls: roundFouls.slice(),
                 event: 'foul_loss', foulBy: ci, refPhase: 'false_start',
                 note: `🚫 ¡2.ª FALTA (SALIDA EN FALSO) de ${fc.name}! Pierde la ronda por reglamento WAF.`
               });
@@ -317,7 +375,7 @@
               steps.push({
                 tick: stepIdx, angle: 0, strapped, tension: 32,
                 forceKgA: round1(powerBase[0] * 0.38), forceKgB: round1(powerBase[1] * 0.38),
-                stamina: [Math.round(stamina[0] * 100), Math.round(stamina[1] * 100)],
+                stamina: [Math.round(avgStam(0) * 100), Math.round(avgStam(1) * 100)], muscles: musSnap(), pump: pumpNow(), handCtrl: round1(handCtrl), cracked: cracked >= 0 ? cracked : null, fouls: roundFouls.slice(),
                 event: 'false_start', foulBy: ci, refPhase: 'false_start', refGrip: true,
                 note: `⚠ ¡SALIDA EN FALSO de ${fc.name}! (+1 falta oficial). El árbitro impone ⚖️ Referee's Grip.`
               });
@@ -341,6 +399,7 @@
 
         const forceKg0 = round1(eff0 * 0.68);
         const forceKg1 = round1(eff1 * 0.68);
+        lastF0 = forceKg0; lastF1 = forceKg1; lastTension = tension;
         if (forceKg0 > med[0].peakForceKg) med[0].peakForceKg = forceKg0;
         if (forceKg1 > med[1].peakForceKg) med[1].peakForceKg = forceKg1;
 
@@ -349,6 +408,19 @@
         const delta = diffRatio * 96 * burst + (rng() - 0.5) * 16;
         angle = clamp(angle + delta, -90, 90);
         let activeManeuver = null;
+        // v1.6: segundo eje biomecánico continuo — Control de Muñeca / Pronación (handCtrl -100..+100)
+        {
+          const hPow = [0, 1].map((i) => {
+            const f = fighters[i];
+            const st = styles[i];
+            const base = st === 'toproll' ? f.pronation * 0.62 + f.cupping * 0.22 + f.grip * 2.2
+              : st === 'hook' ? f.cupping * 0.64 + f.backPressure * 0.2 + f.grip * 2.0
+              : f.cupping * 0.42 + f.sidePressure * 0.3 + f.grip * 1.6;
+            return base * armFactor(f, arm) * (0.45 + 0.55 * mus[i].wrist) * (0.7 + 0.3 * mus[i].grip);
+          });
+          const hd = (hPow[1] - hPow[0]) / Math.max(20, hPow[0] + hPow[1]);
+          handCtrl = clamp(handCtrl + hd * 62 + (rng() - 0.5) * 9, -100, 100);
+        }
         let maneuverNote = null;
         let kmShoulderFoul = false;
 
@@ -384,6 +456,7 @@
             const pullBack = (def === 0 ? -1 : 1) * (14 + rng() * 10);
             angle = clamp(angle + pullBack, -82, 82);
             stamina[atk] = clamp(stamina[atk] - 0.085, 0.10, 1.0);
+            mus[atk].bicep = clamp(mus[atk].bicep - 0.085, 0.05, 1.0);
             const kmRes = (1.12 - fDef.tendon * 0.035) * boScale;
             med[def].bicepTendon = clamp(med[def].bicepTendon + 8.5 * kmRes, 0, 100);
             med[def].elbowStrain = clamp(med[def].elbowStrain + 4.5 * kmRes, 0, 100);
@@ -417,9 +490,35 @@
           }
         }
 
+        // Muñeca abierta (cracked) si |handCtrl| > 55: pierde palanca salvo compensación con Flop Wrist Press / King's Move
+        cracked = -1;
+        if (Math.abs(handCtrl) > 55) {
+          cracked = handCtrl > 55 ? 0 : 1;
+          crackedCount++;
+          const compensated = activeManeuver && activeManeuver.by === cracked && (activeManeuver.id === 'flop_wrist_press' || activeManeuver.id === 'kings_move');
+          if (!compensated) {
+            const pen = 0.15 + 0.09 * Math.min(1, (Math.abs(handCtrl) - 55) / 45);
+            const push = (cracked === 0 ? 1 : -1) * pen * 34;
+            angle = clamp(angle + push, -90, 90);
+          }
+        }
+
         const drainBase = (0.032 + (tension / 100) * 0.038) * (isSupermatch ? 1.08 : 1.0);
+        const mDrain = drainBase * 0.26;
         stamina[0] = clamp(stamina[0] - drainBase * (angle > 20 ? 1.25 : 0.92), 0.12, 1.0);
         stamina[1] = clamp(stamina[1] - drainBase * (angle < -20 ? 1.25 : 0.92), 0.12, 1.0);
+        // Reservas musculares diferenciadas por estilo
+        for (let i = 0; i < 2; i++) {
+          const losing = (i === 0 && angle > 20) || (i === 1 && angle < -20);
+          const lf = losing ? 1.25 : 0.95;
+          const st = styles[i];
+          const gW = st === 'toproll' ? 1.35 : st === 'hook' ? 1.0 : 0.85;
+          const wW = st === 'toproll' ? 1.3 : st === 'hook' ? 1.2 : 0.8;
+          const bW = st === 'press' ? 1.45 : st === 'hook' ? 1.3 : 0.8;
+          mus[i].grip = clamp(mus[i].grip - mDrain * gW * lf * (cracked === i ? 1.3 : 1), 0.05, 1.0);
+          mus[i].wrist = clamp(mus[i].wrist - mDrain * wW * lf * (cracked === i ? 1.35 : 1), 0.05, 1.0);
+          mus[i].bicep = clamp(mus[i].bicep - mDrain * bW * lf, 0.05, 1.0);
+        }
         gripFatigue[0] = clamp(gripFatigue[0] + (isSupermatch ? 0.018 : 0.008), 0, 0.75);
         gripFatigue[1] = clamp(gripFatigue[1] + (isSupermatch ? 0.018 : 0.008), 0, 0.75);
 
@@ -434,6 +533,34 @@
           med[i].humerusRisk = clamp(med[i].humerusRisk + (armBreak ? 4.4 : 0.9) * tendRes, 0, 100);
         }
 
+        // v1.6: Slip intencionado en posición perdedora (|angle| >= 50° en contra)
+        if (!strapped && tick >= 1 && Math.abs(angle) >= 50 && Math.abs(angle) < 88) {
+          const loser = angle > 0 ? 0 : 1;
+          const tend = 0.03 + (styles[loser] === 'toproll' ? 0.035 : 0) + (Math.abs(angle) >= 70 ? 0.02 : 0) - fighters[loser].exp * 0.004;
+          if (rng() < Math.max(0.01, tend)) {
+            roundFouls[loser]++;
+            med[loser].fouls++;
+            totalFouls++;
+            foulTypes[loser].intentional_slip++;
+            const losingPos = Math.abs(angle) >= 75;
+            const lost = losingPos || roundFouls[loser] >= 2;
+            if (lost) {
+              roundWinner = 1 - loser;
+              roundMethod = losingPos ? 'Falta en posición perdedora (Slip intencionado)' : 'Faltas (Slip intencionado · 2.ª falta)';
+              med[loser].foulRoundsLost++;
+              steps.push(mkStep({ angle: round1(angle), event: 'foul_loss', foulBy: loser, foulType: 'intentional_slip',
+                note: `🚫 ¡SLIP INTENCIONADO de ${fighters[loser].name} en posición perdedora! ${losingPos ? 'Pierde la ronda de inmediato (WAF).' : '2.ª falta: pierde la ronda.'}` }));
+              events.push({ type: 'foul_loss', round: roundNum, by: loser, foulType: 'intentional_slip', winner: roundWinner, text: `Ronda ${roundNum}: 🚫 Slip intencionado de ${fighters[loser].name}. Ronda perdida.` });
+              break;
+            }
+            steps.push(mkStep({ angle: 0, event: 'foul_warn', foulBy: loser, foulType: 'intentional_slip',
+              note: `🪢⚖️ ¡SLIP INTENCIONADO de ${fighters[loser].name} yendo claramente perdiendo! El árbitro pita falta oficial (no hay correa gratis) y reinicia.` }));
+            events.push({ type: 'foul_warn', round: roundNum, by: loser, foulType: 'intentional_slip', text: `Ronda ${roundNum}: ⚖️ Slip intencionado de ${fighters[loser].name} (+1 falta).` });
+            angle = 0;
+            continue;
+          }
+        }
+
         // Posible Slip → Correa oficial
         if (!strapped && !slipTriggered && tick >= 2 && tick <= 8 && tension > 68 && Math.abs(angle) < 48) {
           const slipProb = (activeManeuver && activeManeuver.id === 'posting_toproll') ? 0.34 : (styles[0] === 'toproll' || styles[1] === 'toproll') ? 0.22 : 0.11;
@@ -445,7 +572,7 @@
             steps.push({
               tick: stepIdx, angle: 0, strapped: true, tension: round1(tension),
               forceKgA: forceKg0, forceKgB: forceKg1,
-              stamina: [Math.round(stamina[0] * 100), Math.round(stamina[1] * 100)],
+              stamina: [Math.round(avgStam(0) * 100), Math.round(avgStam(1) * 100)], muscles: musSnap(), pump: pumpNow(), handCtrl: round1(handCtrl), cracked: cracked >= 0 ? cracked : null, fouls: roundFouls.slice(),
               event: 'strap',
               note: '🪢 ¡SLIP! Se sueltan las manos bajo máxima tensión. El árbitro ata la correa oficial (Strap Match).'
             });
@@ -454,37 +581,45 @@
           }
         }
 
-        // Posible Falta de codo
+        // v1.6: Faltas oficiales WAF (codo fuera del pad / posición perdedora / hombro bajo la mesa)
         const foulCandidate = kmShoulderFoul && activeManeuver ? activeManeuver.by : (angle > 36 ? 0 : angle < -36 ? 1 : (rng() < 0.5 ? 0 : 1));
         const fCand = fighters[foulCandidate];
         const foulBase = (styles[foulCandidate] === 'press' ? 0.065 : 0.035) + (Math.abs(angle) > 45 ? 0.045 : 0) - fCand.exp * 0.006;
         if ((kmShoulderFoul || (tick >= 1 && Math.abs(angle) < 88 && rng() < Math.max(0.012, foulBase)))) {
+          const candLosingPos = (foulCandidate === 0 && angle >= 75) || (foulCandidate === 1 && angle <= -75);
+          const fType = kmShoulderFoul ? 'shoulder_below' : candLosingPos ? 'losing_foul' : 'elbow_off';
+          const candWinning = (foulCandidate === 0 && angle < -10) || (foulCandidate === 1 && angle > 10);
           roundFouls[foulCandidate]++;
           med[foulCandidate].fouls++;
           totalFouls++;
-          if (roundFouls[foulCandidate] >= 2) {
+          foulTypes[foulCandidate][fType]++;
+          const FT = FOUL_TYPES[fType];
+          if (candLosingPos) {
             roundWinner = 1 - foulCandidate;
-            roundMethod = 'Faltas de codo (2.ª falta)';
+            roundMethod = fType === 'shoulder_below' ? 'Falta en posición perdedora (hombro bajo la mesa)' : 'Falta en posición perdedora';
             med[foulCandidate].foulRoundsLost++;
-            steps.push({
-              tick: stepIdx, angle: round1(angle), strapped, tension: round1(tension),
-              forceKgA: forceKg0, forceKgB: forceKg1,
-              stamina: [Math.round(stamina[0] * 100), Math.round(stamina[1] * 100)],
-              event: 'foul_loss', foulBy: foulCandidate,
-              note: `🚫 ¡2.ª falta de codo de ${fCand.name}! El árbitro otorga la ronda a ${fighters[roundWinner].name}.`
-            });
-            events.push({ type: 'foul_loss', round: roundNum, by: foulCandidate, winner: roundWinner, text: `Ronda ${roundNum}: 🚫 2.ª falta de codo de ${fCand.name}. Ronda perdida.` });
+            steps.push(mkStep({ angle: round1(angle), event: 'foul_loss', foulBy: foulCandidate, foulType: fType,
+              note: `🚫 ¡${FT.short} de ${fCand.name} a menos de 15° de perder! Por reglamento WAF pierde la ronda de inmediato.` }));
+            events.push({ type: 'foul_loss', round: roundNum, by: foulCandidate, foulType: fType, winner: roundWinner, text: `Ronda ${roundNum}: 🚫 ${FT.label} de ${fCand.name} en posición perdedora. Ronda perdida.` });
             break;
+          } else if (roundFouls[foulCandidate] >= 2) {
+            roundWinner = 1 - foulCandidate;
+            roundMethod = `Faltas (${FT.label} · 2.ª falta)`;
+            med[foulCandidate].foulRoundsLost++;
+            steps.push(mkStep({ angle: round1(angle), event: 'foul_loss', foulBy: foulCandidate, foulType: fType,
+              note: `🚫 ¡2.ª falta (${FT.label}) de ${fCand.name}! El árbitro otorga la ronda a ${fighters[roundWinner].name}.` }));
+            events.push({ type: 'foul_loss', round: roundNum, by: foulCandidate, foulType: fType, winner: roundWinner, text: `Ronda ${roundNum}: 🚫 2.ª falta (${FT.label}) de ${fCand.name}. Ronda perdida.` });
+            break;
+          } else if (runningFoulOn && fType === 'elbow_off' && candWinning) {
+            runningFoulCount++;
+            steps.push(mkStep({ angle: round1(angle), event: 'running_foul', foulBy: foulCandidate, foulType: fType,
+              note: `⚡ RUNNING FOUL (sigue el pulso): ${fCand.name} comete falta leve de codo atacando. +1 falta (${roundFouls[foulCandidate]}/2), la ronda continúa.` }));
+            events.push({ type: 'running_foul', round: roundNum, by: foulCandidate, foulType: fType, text: `Ronda ${roundNum}: ⚡ Running Foul de ${fCand.name} (sigue el pulso).` });
           } else {
             angle = 0;
-            steps.push({
-              tick: stepIdx, angle: 0, strapped, tension: round1(tension),
-              forceKgA: forceKg0, forceKgB: forceKg1,
-              stamina: [Math.round(stamina[0] * 100), Math.round(stamina[1] * 100)],
-              event: 'foul_warn', foulBy: foulCandidate,
-              note: `⚖️ 1.ª falta de codo de ${fCand.name} (codo levantado). Aviso oficial y reinicio al centro.`
-            });
-            events.push({ type: 'foul_warn', round: roundNum, by: foulCandidate, text: `Ronda ${roundNum}: ⚖️ Falta de codo de ${fCand.name}. Aviso y reinicio.` });
+            steps.push(mkStep({ angle: 0, event: 'foul_warn', foulBy: foulCandidate, foulType: fType,
+              note: `⚖️ 1.ª falta de ${fCand.name}: ${FT.label}${fType === 'shoulder_below' ? ' (abuso del King\'s Move)' : ''}. Aviso oficial y reinicio al centro.` }));
+            events.push({ type: 'foul_warn', round: roundNum, by: foulCandidate, foulType: fType, text: `Ronda ${roundNum}: ⚖️ ${FT.label} de ${fCand.name}. Aviso y reinicio.` });
             continue;
           }
         }
@@ -498,7 +633,7 @@
           steps.push({
             tick: stepIdx, angle: critIdx === 0 ? 90 : -90, strapped, tension: 100,
             forceKgA: forceKg0, forceKgB: forceKg1,
-            stamina: [Math.round(stamina[0] * 100), Math.round(stamina[1] * 100)],
+            stamina: [Math.round(avgStam(0) * 100), Math.round(avgStam(1) * 100)], muscles: musSnap(), pump: pumpNow(), handCtrl: round1(handCtrl), cracked: cracked >= 0 ? cracked : null, fouls: roundFouls.slice(),
             event: 'medical_stop', by: critIdx,
             note: `🛑 ¡PARADA MÉDICA (TKO)! Posición peligrosa de húmero para ${fighters[critIdx].name}.`
           });
@@ -519,7 +654,7 @@
           steps.push({
             tick: stepIdx, angle: roundWinner === 0 ? -90 : 90, strapped, tension: round1(tension),
             forceKgA: forceKg0, forceKgB: forceKg1,
-            stamina: [Math.round(stamina[0] * 100), Math.round(stamina[1] * 100)],
+            stamina: [Math.round(avgStam(0) * 100), Math.round(avgStam(1) * 100)], muscles: musSnap(), pump: pumpNow(), handCtrl: round1(handCtrl), cracked: cracked >= 0 ? cracked : null, fouls: roundFouls.slice(),
             event: 'pin', winner: roundWinner, flashPin: isFlashPin, maneuver: activeManeuver,
             note: isFlashPin
               ? `⚡ ¡FLASH PIN! ${fighters[roundWinner].name} fulmina el brazo de ${fighters[1 - roundWinner].name} en el arranque.`
@@ -539,7 +674,7 @@
         steps.push({
           tick: stepIdx, angle: round1(angle), strapped, tension: round1(tension),
           forceKgA: forceKg0, forceKgB: forceKg1,
-          stamina: [Math.round(stamina[0] * 100), Math.round(stamina[1] * 100)],
+          stamina: [Math.round(avgStam(0) * 100), Math.round(avgStam(1) * 100)], muscles: musSnap(), pump: pumpNow(), handCtrl: round1(handCtrl), cracked: cracked >= 0 ? cracked : null, fouls: roundFouls.slice(),
           event: activeManeuver ? 'maneuver' : 'pull',
           maneuver: activeManeuver,
           note: maneuverNote || note
@@ -553,12 +688,64 @@
         steps.push({
           tick: stepIdx + 1, angle: roundWinner === 0 ? -90 : 90, strapped, tension: round1(peakTension),
           forceKgA: lastS.forceKgA, forceKgB: lastS.forceKgB,
-          stamina: [Math.round(stamina[0] * 100), Math.round(stamina[1] * 100)],
+          stamina: [Math.round(avgStam(0) * 100), Math.round(avgStam(1) * 100)], muscles: musSnap(), pump: pumpNow(), handCtrl: round1(handCtrl), cracked: cracked >= 0 ? cracked : null, fouls: roundFouls.slice(),
           event: 'pin', winner: roundWinner,
           note: `💥 ¡PIN POR AGOTAMIENTO! ${fighters[roundWinner].name} remata una batalla épica.`
         });
         events.push({ type: 'pin', round: roundNum, winner: roundWinner, strapped, method: roundMethod, text: `Ronda ${roundNum}: 💥 ¡PIN por agotamiento de ${fighters[roundWinner].name}!` });
       }
+
+      // v1.6: Revisión arbitral en Pins milimétricos y faltas al límite
+      review = null;
+      const isPinEnd = roundMethod.indexOf('Pin') >= 0;
+      const isLosingFoulEnd = roundMethod.indexOf('posición perdedora') >= 0;
+      const rvRoll = rng();
+      const forced = opts.forceReview && roundNum === 1 && attempt === 0 ? opts.forceReview : null;
+      const wantReview = forced ? true : (isPinEnd && !isFlashPin && rvRoll < 0.17) || (isLosingFoulEnd && rvRoll < 0.45);
+      if (wantReview) {
+        const vRoll = forced ? ({ pin_valid: 0.1, elbow_foul: 0.5, restart: 0.9 }[forced] != null ? { pin_valid: 0.1, elbow_foul: 0.5, restart: 0.9 }[forced] : rng()) : rng();
+        const verdict = vRoll < 0.62 ? 'pin_valid' : vRoll < 0.82 ? 'elbow_foul' : 'restart';
+        review = {
+          reason: isLosingFoulEnd ? 'Falta en posición perdedora al límite' : 'Pin milimétrico',
+          verdict,
+          text: REVIEW_TEXT[verdict],
+          detail: verdict === 'pin_valid' ? 'Los árbitros confirman que el codo del ganador permaneció dentro del pad.'
+            : verdict === 'elbow_foul' ? 'La revisión detecta el codo levantado del ganador en el instante del Pin.'
+            : 'Las imágenes no son concluyentes: se repite el agarre con Referee\'s Grip.',
+          originalWinner: roundWinner
+        };
+        reviewCount++;
+      }
+      roundAttempts[roundAttempts.length - 1].review = review;
+      if (review && review.verdict === 'restart' && attempt < 2) {
+        steps.push(mkStep({ angle: 0, event: 'review_restart', note: '🔄 Se repite el agarre de la ronda ' + roundNum + ' tras la revisión arbitral.' }));
+        continue;
+      }
+      if (review && review.verdict === 'restart') { review.verdict = 'pin_valid'; review.text = REVIEW_TEXT.pin_valid; }
+      if (review && review.verdict === 'elbow_foul' && isPinEnd) {
+        const fw = roundWinner;
+        roundFouls[fw]++;
+        med[fw].fouls++;
+        totalFouls++;
+        foulTypes[fw].elbow_off++;
+        review.foulBy = fw;
+        if (roundFouls[fw] >= 2) {
+          review.outcome = 'round_lost';
+          roundWinner = 1 - fw;
+          roundMethod = 'Revisión arbitral: falta de codo en el Pin (2.ª falta)';
+          med[fw].foulRoundsLost++;
+        } else {
+          review.outcome = 'redo';
+          steps.push(mkStep({ angle: 0, event: 'review_restart', foulBy: fw, foulType: 'elbow_off', note: `⚖️ Falta oficial a ${fighters[fw].name} tras la revisión. Se repite el agarre.` }));
+          if (attempt < 2) continue;
+        }
+      } else if (review && review.verdict === 'elbow_foul') {
+        review.verdict = 'pin_valid';
+        review.text = '✅ Revisión arbitral: falta confirmada, la decisión se mantiene';
+      }
+      break;
+      }
+      if (roundWinner === null) { roundWinner = angle <= 0 ? 0 : 1; }
 
       const durSec = isFlashPin ? round1(0.6 + steps.length * 0.45 + rng() * 0.35) : round1(steps.length * 1.15);
       if (isFlashPin && (!fastestFlashPin || durSec < fastestFlashPin.sec)) {
@@ -594,6 +781,10 @@
         strapped,
         refGrip,
         medCheck,
+        review,
+        attempts: roundAttempts,
+        musclesAfter: musSnap(),
+        pumpAfter: pumpNow(),
         flashPin: isFlashPin,
         fouls: roundFouls.slice(),
         winner: roundWinner,
@@ -610,9 +801,14 @@
       });
 
       // Recuperación parcial entre rondas (descanso oficial de 45 s en Supermatch)
-      const recov = isSupermatch ? 0.13 : 0.16;
-      stamina[0] = clamp(stamina[0] + recov, 0.22, 0.94);
-      stamina[1] = clamp(stamina[1] + recov, 0.22, 0.94);
+      const recov = isSupermatch ? 0.15 : 0.12;
+      for (let i = 0; i < 2; i++) {
+        mus[i].grip = clamp(mus[i].grip + recov * 0.9, 0.08, 0.96);
+        mus[i].wrist = clamp(mus[i].wrist + recov * 0.85, 0.08, 0.96);
+        mus[i].bicep = clamp(mus[i].bicep + recov * 1.05, 0.08, 0.96);
+        stamina[i] = avgStam(i);
+        pumpCarry[i] = mus[i].grip < 0.32 || mus[i].wrist < 0.32;
+      }
 
       if (matchStopReason === 'Parada médica') {
         winner = roundWinner;
@@ -673,7 +869,8 @@
       return {
         bicepTendon: bicep, elbowStrain: elbow, wristPronator: wrist, humerusRisk: humerus,
         overallStress: overall, peakForceKg: round1(m.peakForceKg), fouls: m.fouls,
-        staminaEnd: Math.round(stamina[i] * 100), injuries, suspensionDays, status
+        staminaEnd: Math.round(avgStam(i) * 100), musclesEnd: musSnap()[i], forearmPump: pumpNow()[i],
+        foulTypes: Object.assign({}, foulTypes[i]), injuries, suspensionDays, status
       };
     });
 
@@ -696,6 +893,11 @@
       totalFouls,
       falseStartCount,
       refGripCount,
+      runningFoul: runningFoulOn,
+      runningFoulCount,
+      reviewCount,
+      crackedCount,
+      styleSwitches,
       maneuvers: maneuversUsed,
       durationSec: round1(rounds.reduce((acc, r) => acc + r.durationSec, 0)),
       medical
@@ -757,7 +959,7 @@
   }
 
   return {
-    LIMITS, WAF_DIVISIONS, STYLES, MANEUVERS,
+    LIMITS, WAF_DIVISIONS, STYLES, MANEUVERS, FOUL_TYPES,
     weightDivisionId, weightClass, matchesDivision,
     estimateAnthro, normalize, armFactor, domLabel, winOdds, simulateMatch, simulateBatch
   };

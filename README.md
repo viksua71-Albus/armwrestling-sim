@@ -1,4 +1,4 @@
-# Armwrestling Sim v1.5
+# Armwrestling Sim v1.6
 
 Simulador web de pulsos profesionales (Armwrestling) para PC en español.
 

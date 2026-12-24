@@ -4,17 +4,17 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#0b0e14">
-  <meta name="description" content="Armwrestling Sim v1.5 — Simulador de pulsos profesionales con doble eliminación oficial, brazo derecho e izquierdo, técnicas reales, parte médico y Salón de la Fama.">
+  <meta name="description" content="Armwrestling Sim v1.6 — Simulador de pulsos profesionales con doble eliminación oficial, brazo derecho e izquierdo, técnicas reales, parte médico y Salón de la Fama.">
   <link rel="manifest" href="manifest.json">
   <link rel="icon" href="icons/icon.svg" type="image/svg+xml">
-  <title>Armwrestling Sim v1.5 · Simulador de pulsos y torneos WAF</title>
-  <link rel="stylesheet" href="styles.css?v=1.5">
+  <title>Armwrestling Sim v1.6 · Simulador de pulsos y torneos WAF</title>
+  <link rel="stylesheet" href="styles.css?v=1.6">
 </head>
 <body>
   <header class="topbar">
     <div class="brand">
       <span class="brand-ico">💪</span>
-      <div><b>ARMWRESTLING</b> <span class="brand-sub">SIM</span> <span class="ver">v1.5</span></div>
+      <div><b>ARMWRESTLING</b> <span class="brand-sub">SIM</span> <span class="ver">v1.6</span></div>
     </div>
     <nav class="tabs" id="tabs-top" aria-label="Secciones">
       <button class="tab" data-view="setup" type="button">Competidores</button>
@@ -141,6 +141,7 @@
             </div>
             <div class="btn-row" style="margin-top:12px; align-items:center; justify-content:space-between;">
               <label class="chk-inline"><input id="chk-faceoff" type="checkbox" checked> Mostrar Cara a Cara previo</label>
+              <label class="chk-inline" title="Regla estilo East vs West: si el luchador que va ganando comete una falta leve de codo, la ronda NO se detiene; la falta se suma y el pulso sigue."><input id="chk-running-foul" type="checkbox" checked> ⚡ Running Foul (East vs West)</label>
               <div class="btn-row">
                 <button id="btn-open-radar" class="btn ghost" type="button">🕸 Comparador Radar</button>
                 <button id="btn-sim-100" class="btn ghost" type="button">📊 Simular 100 combates</button>
@@ -173,6 +174,7 @@
               <div class="sb-name" id="sb-name-a">Rojo</div>
               <div class="sb-meta" id="sb-meta-a"></div>
               <div class="sb-style" id="sb-style-a"></div>
+              <div class="mus-hud" id="mus-hud-a"></div>
             </div>
             <div class="sb-score" id="sb-score-a">0</div>
           </div>
@@ -187,6 +189,7 @@
               <div class="sb-name" id="sb-name-b">Azul</div>
               <div class="sb-meta" id="sb-meta-b"></div>
               <div class="sb-style" id="sb-style-b"></div>
+              <div class="mus-hud mus-hud-right" id="mus-hud-b"></div>
             </div>
             <div id="sb-av-b" class="sb-av"></div>
           </div>
@@ -197,13 +200,16 @@
         <div class="card table-card">
           <div id="replay-badge" class="replay-badge hidden">🔴 REPETICIÓN · 0,25×</div>
           <div id="arena-maneuver-banner" class="arena-maneuver-banner hidden"></div>
+          <div id="ref-review-banner" class="ref-review-banner hidden"></div>
           <div id="table-svg-wrap" class="table-svg-wrap"></div>
+          <div id="hand-ctrl-bar" class="hand-ctrl-bar"></div>
           <div id="live-telemetry-wrap" class="telemetry-wrap"></div>
           <div class="play-controls">
             <button id="btn-play-toggle" class="btn primary" type="button">▶ Reproducir</button>
             <button id="btn-step-next" class="btn ghost" type="button">⏭ Siguiente fase</button>
             <button id="btn-skip-end" class="btn ghost" type="button">⏩ Saltar al resultado</button>
             <button id="btn-fight-radar" class="btn ghost" type="button">🕸 Comparador Radar</button>
+            <label class="chk-inline" title="Regla estilo East vs West: si el luchador que va ganando comete una falta leve de codo, la ronda NO se detiene; la falta se suma y el pulso sigue."><input id="chk-running-foul-arena" type="checkbox" checked> ⚡ Running Foul (East vs West)</label>
             <button id="btn-fight-sim-100" class="btn ghost" type="button">📊 Simular 100 combates</button>
             <label class="speed-lbl">Velocidad
               <select id="sel-speed">
@@ -274,6 +280,7 @@
               <option value="single">⚡ Eliminación directa (con 3.º puesto)</option>
               <option value="league">🏅 Liga (todos contra todos + Playoffs Top 4)</option>
             </select>
+          <label class="chk-inline" title="Regla estilo East vs West: si el luchador que va ganando comete una falta leve de codo, la ronda NO se detiene; la falta se suma y el pulso sigue."><input id="t-running-foul" type="checkbox" checked> ⚡ Running Foul (East vs West)</label>
           </label>
           <label>Brazo del torneo
             <select id="t-arm">
@@ -487,18 +494,18 @@
     </div>
   </dialog>
 
-  <script src="db.js?v=1.5"></script>
-  <script src="sim.js?v=1.5"></script>
-  <script src="table.js?v=1.5"></script>
-  <script src="faces.js?v=1.5"></script>
-  <script src="audio.js?v=1.5"></script>
-  <script src="bulk.js?v=1.5"></script>
-  <script src="countdown.js?v=1.5"></script>
-  <script src="elo.js?v=1.5"></script>
-  <script src="career.js?v=1.5"></script>
-  <script src="tourney.js?v=1.5"></script>
-  <script src="hof.js?v=1.5"></script>
-  <script src="profile.js?v=1.5"></script>
+  <script src="db.js?v=1.6"></script>
+  <script src="sim.js?v=1.6"></script>
+  <script src="table.js?v=1.6"></script>
+  <script src="faces.js?v=1.6"></script>
+  <script src="audio.js?v=1.6"></script>
+  <script src="bulk.js?v=1.6"></script>
+  <script src="countdown.js?v=1.6"></script>
+  <script src="elo.js?v=1.6"></script>
+  <script src="career.js?v=1.6"></script>
+  <script src="tourney.js?v=1.6"></script>
+  <script src="hof.js?v=1.6"></script>
+  <script src="profile.js?v=1.6"></script>
   <!-- ============ MODAL: COMPARADOR CARA A CARA (RADAR 6 EJES) ============ -->
   <dialog id="dlg-compare" class="modal modal-wide">
     <form method="dialog" class="modal-head">
@@ -517,8 +524,8 @@
     </div>
   </dialog>
 
-  <script src="compare.js?v=1.5"></script>
-  <script src="broadcast.js?v=1.5"></script>
-  <script src="app.js?v=1.5"></script>
+  <script src="compare.js?v=1.6"></script>
+  <script src="broadcast.js?v=1.6"></script>
+  <script src="app.js?v=1.6"></script>
 </body>
 </html>
