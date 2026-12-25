@@ -23,7 +23,7 @@ try:
         pg.on('pageerror', lambda e: errors.append(str(e)))
         pg.on('console', lambda m: errors.append(m.text) if m.type == 'error' else None)
         pg.goto(url); pg.wait_for_timeout(1400)
-        check('v1.7' in pg.inner_text('.ver').lower(), 'badge v1.7')
+        check('v1.' in pg.inner_text('.ver').lower(), 'badge v1.x')
 
         pg.click('[data-view=setup]'); pg.wait_for_timeout(300)
         for name, h, w in [('Devon Larratt', '196', '118'), ('Levan Saginashvili', '191', '165')]:

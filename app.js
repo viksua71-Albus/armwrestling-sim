@@ -368,7 +368,8 @@
       flat.push({
         kind: 'ref_go', refPhase: 'go', round: r.round, styles: r.styles, angle: 0, strapped: false, tension: 58,
         foulBy: -1, pinWinner: -1, maneuver: null, scores: scores.slice(), roundTrace: [],
-        text: `💥 ¡GO! — ¡Arranca la Ronda ${r.round}!`
+        setup: r.setup || null, freshness: r.freshnessStart || [100, 100], bleedingBy: r.bleedingBy != null ? r.bleedingBy : -1,
+        text: `💥 ¡GO! — ¡Arranca la Ronda ${r.round}!${r.setup && r.setup.winner >= 0 ? ' · ' + r.setup.label : ''}`
       });
     };
 
@@ -408,14 +409,14 @@
 
       const attempts = (r.attempts && r.attempts.length) ? r.attempts : [{ start: 0, review: null }];
       const attemptOf = (idx) => { let k = 0; attempts.forEach((a, j) => { if (idx >= a.start) k = j; }); return k; };
-      const extra = (st) => ({ handCtrl: st.handCtrl != null ? st.handCtrl : 0, cracked: st.cracked != null ? st.cracked : null, muscles: st.muscles || null, pump: st.pump || null, foulType: st.foulType || null, fouls: st.fouls || null });
+      const extra = (st) => ({ handCtrl: st.handCtrl != null ? st.handCtrl : 0, cracked: st.cracked != null ? st.cracked : null, muscles: st.muscles || null, pump: st.pump || null, foulType: st.foulType || null, fouls: st.fouls || null, setup: st.setup || r.setup || null, shoulderCommit: st.shoulderCommit != null ? st.shoulderCommit : -1, armBreakRisk: st.armBreakRisk || [0, 0], dangerBy: st.dangerBy != null ? st.dangerBy : -1, freshness: st.freshness || r.freshnessStart || [100, 100], bleedingBy: st.bleedingBy != null ? st.bleedingBy : (r.bleedingBy != null ? r.bleedingBy : -1) });
       r.steps.forEach((st, stIdx) => {
         if (st.event === 'medical_stop' && r.medCheck && r.medCheck.verdict === 'tko') {
           // Cero spoilers: primero los 3 controles médicos sin revelar el TKO hasta el último instante
           pushMedCheckStages(r.medCheck, st.angle, st.strapped, true, st.note);
           return;
         }
-        const isEnd = st.event === 'pin' || st.event === 'foul_loss' || st.event === 'medical_stop';
+        const isEnd = st.event === 'pin' || st.event === 'safety_concede' || st.event === 'foul_loss' || st.event === 'medical_stop';
         const ai = attemptOf(stIdx);
         const rv = attempts[ai] ? attempts[ai].review : null;
         const continues = ai < attempts.length - 1;
@@ -445,8 +446,11 @@
         flat.push({
           kind: st.event, refPhase: st.refPhase || null, round: r.round, styles: r.styles, angle: st.angle, strapped: st.strapped,
           handCtrl: st.handCtrl != null ? st.handCtrl : 0, cracked: st.cracked != null ? st.cracked : null, muscles: st.muscles || null, pump: st.pump || null, foulType: st.foulType || null, fouls: st.fouls || null,
+          setup: st.setup || r.setup || null, shoulderCommit: st.shoulderCommit != null ? st.shoulderCommit : -1,
+          armBreakRisk: st.armBreakRisk || [0, 0], dangerBy: st.dangerBy != null ? st.dangerBy : -1,
+          freshness: st.freshness || r.freshnessStart || [100, 100], bleedingBy: st.bleedingBy != null ? st.bleedingBy : (r.bleedingBy != null ? r.bleedingBy : -1),
           tension: st.tension, foulBy: st.foulBy != null ? st.foulBy : -1,
-          pinWinner: st.event === 'pin' ? r.winner : -1,
+          pinWinner: (st.event === 'pin' || st.event === 'safety_concede') ? r.winner : -1,
           maneuver: st.maneuver || null,
           forceKgA: st.forceKgA || 0, forceKgB: st.forceKgB || 0,
           scores: scores.slice(),
@@ -642,8 +646,12 @@
     $('#sb-round').textContent = am.committed ? `FINAL · ${res.summary.scores[0]}-${res.summary.scores[1]}` : `Ronda ${cur.round} (Bo${res.summary.bestOf})`;
 
     const h2h = HOF.getH2H(state.h2h, profA.name, profB.name);
+    const curRoundObj = res.rounds[(cur.round || 1) - 1] || res.rounds[0];
+    const setupInfo = cur.setup || (curRoundObj && curRoundObj.setup);
     $('#sb-badges').innerHTML = [
+      setupInfo && setupInfo.winner >= 0 ? `<span class="badge setup-badge ${setupInfo.winner === 0 ? 'danger' : 'blue'}">✊ SETUP GANADO: ${esc(setupInfo.winnerName)} (+altura)</span>` : '',
       cur.strapped ? '<span class="badge gold">🪢 Correa oficial</span>' : '',
+      cur.bleedingBy >= 0 ? `<span class="badge warn">🩸 Bleeding: ${esc(cur.bleedingBy === 0 ? profA.name : profB.name)}</span>` : '',
       h2h ? `<span class="badge warn">🔥 Revancha (${h2h.winsA}-${h2h.winsB})</span>` : ''
     ].join('');
 
@@ -657,7 +665,7 @@
         const rd = res.rounds[i];
         if (rd && i < completedCount) {
           const wCls = rd.winner === 0 ? 'win-red' : 'win-blue';
-          const tag = rd.flashPin ? ' ⚡' : rd.strapped ? ' 🪢' : rd.method.includes('Faltas') ? ' ⚖️' : '';
+          const tag = (rd.roundTag === 'flash' || rd.flashPin) ? ' ⚡ Flash Pin' : rd.roundTag === 'war' ? ' 🔥 Guerra' : rd.strapped ? ' 🪢' : rd.method.includes('Faltas') ? ' ⚖️' : '';
           pills.push(`<div class="r-pill ${wCls}">R${i + 1} · ${rd.winner === 0 ? 'ROJO' : 'AZUL'}${tag}</div>`);
         } else if (!am.committed && i + 1 === cur.round) {
           pills.push(`<div class="r-pill current">R${i + 1} · EN MESA</div>`);
@@ -736,10 +744,11 @@
       hcBar.innerHTML = `<div class="hc-head"><span class="hc-a ${cur.cracked === 0 ? 'cracked' : ''}">${esc(profA.name)} · ${labA}</span><b>🖐 CONTROL DE MUÑECA (${hc > 0 ? '+' : ''}${Math.round(hc)})</b><span class="hc-b ${cur.cracked === 1 ? 'cracked' : ''}">${labB} · ${esc(profB.name)}</span></div>
         <div class="hc-track"><div class="hc-fill-a" style="width:${aShare}%"></div><div class="hc-mark l"></div><div class="hc-mark r"></div></div>`;
     }
-    const musHud = (m, pump) => {
+    const musHud = (m, pump, fresh) => {
       const mm = m || { grip: 100, wrist: 100, bicep: 100 };
       const row = (lbl, v) => `<div class="mus-row"><span>${lbl}</span><div class="mus-track"><div class="mus-fill ${v < 32 ? 'low' : ''}" style="width:${v}%"></div></div><b>${v}%</b></div>`;
-      return row('Agarre', mm.grip) + row('Muñeca', mm.wrist) + row('Bíceps', mm.bicep) + (pump ? '<div class="pump-tag">🔥 Forearm Pump</div>' : '');
+      const freshHtml = (res.summary.isSupermatch && fresh != null) ? `<div class="fresh-tag ${fresh < 65 ? 'low' : ''}">🔋 Frescura Supermatch: ${fresh}%</div>` : '';
+      return row('Agarre', mm.grip) + row('Muñeca', mm.wrist) + row('Bíceps', mm.bicep) + freshHtml + (pump ? '<div class="pump-tag">🔥 Forearm Pump</div>' : '');
     };
     let mSrc = cur;
     if (!cur.muscles) {
@@ -748,9 +757,11 @@
     }
     const mA = $('#mus-hud-a'), mB = $('#mus-hud-b');
     if (mA && mB) {
-      const mm = mSrc.muscles || null;
-      mA.innerHTML = musHud(mm ? mm[0] : null, mSrc.pump && mSrc.pump[0]);
-      mB.innerHTML = musHud(mm ? mm[1] : null, mSrc.pump && mSrc.pump[1]);
+      const prevRd = (cur.round || 1) > 1 ? res.rounds[(cur.round || 1) - 2] : null;
+      const fr = cur.freshness || (curRoundObj && curRoundObj.freshnessStart) || [100, 100];
+      const mm = mSrc.muscles || (prevRd && prevRd.musclesAfter ? prevRd.musclesAfter.map((m, idx) => ({ grip: Math.min(m.grip, fr[idx]), wrist: Math.min(m.wrist, fr[idx]), bicep: Math.min(m.bicep, fr[idx]) })) : null);
+      mA.innerHTML = musHud(mm ? mm[0] : null, mSrc.pump && mSrc.pump[0], fr[0]);
+      mB.innerHTML = musHud(mm ? mm[1] : null, mSrc.pump && mSrc.pump[1], fr[1]);
     }
     const rvBar = $('#ref-review-banner');
     if (rvBar) {
@@ -774,6 +785,9 @@
       pinWinner: cur.pinWinner,
       refPhase: cur.refPhase || null,
       maneuver: cur.maneuver || null,
+      shoulderCommit: cur.shoulderCommit != null ? cur.shoulderCommit : -1,
+      armBreakRisk: cur.armBreakRisk || [0, 0],
+      dangerBy: cur.dangerBy != null ? cur.dangerBy : -1,
       replaySpeed: rp ? rp.label : null
     });
 

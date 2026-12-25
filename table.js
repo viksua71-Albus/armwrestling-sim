@@ -95,21 +95,31 @@
     const refPhase = st.refPhase || null;
     const maneuver = st.maneuver || null;
     const foulBy = st.foulBy != null ? st.foulBy : -1;
+    const shoulderCommit = st.shoulderCommit != null ? st.shoulderCommit : -1;
+    const armBreakRisk = st.armBreakRisk || [0, 0];
+    const dangerBy = st.dangerBy != null ? st.dangerBy : (armBreakRisk[0] >= 65 ? 0 : armBreakRisk[1] >= 65 ? 1 : -1);
     const pinWinner = st.pinWinner != null ? st.pinWinner : (angle <= -88 ? 0 : angle >= 88 ? 1 : -1);
     const colA = athleteColors(st.fighterA, nameA);
     const colB = athleteColors(st.fighterB, nameB);
     const norm = angle / 90;
+    const absN = Math.abs(norm);
     const rad = (angle * Math.PI) / 180;
     const f1 = (v) => Number(v).toFixed(1);
     const dist = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1]);
 
-    // ---- Geometría anatómica (proporción húmero/antebrazo ≈ 1.15:1) ----
-    const hx = 460 + 132 * Math.sin(rad);
-    const hy = 158 + 30 * (1 - Math.cos(rad));
-    const exA = 426 + norm * 27, eyA = (foulBy === 0 ? 266 : 286);
-    const exB = 494 + norm * 27, eyB = (foulBy === 1 ? 266 : 286);
-    const sxA = 315 + norm * 30, syA = 178 + (norm > 0 ? norm * 6 : 0);
-    const sxB = 605 + norm * 30, syB = 178 + (norm < 0 ? -norm * 6 : 0);
+    // ---- Geometría anatómica v1.8: proporción real (0.85–1.35) + pin físico tocando el pin pad a ±90° ----
+    const pinDrop = Math.pow(absN, 1.8) * 62; // desciende hasta tocar el pad a ±90°
+    const hx = 460 + 130 * Math.sin(rad);
+    const hy = 156 + pinDrop;
+    const exA = 426 + norm * 16, eyA = (foulBy === 0 ? 266 : 286);
+    const exB = 494 + norm * 16, eyB = (foulBy === 1 ? 266 : 286);
+    const winDropA = clamp(-norm, 0, 1) * 34, winDropB = clamp(norm, 0, 1) * 34;
+    const commitA = shoulderCommit === 0 ? 12 : 0;
+    const commitB = shoulderCommit === 1 ? -12 : 0;
+    const sxA = 315 + norm * 18 + commitA, syA = 178 + winDropA + (norm > 0 ? norm * 8 : 0);
+    const sxB = 605 + norm * 18 + commitB, syB = 178 + winDropB + (norm < 0 ? -norm * 8 : 0);
+    const padTopAtPin = 268 - (28 + absN * 14);
+    const handBottomY = hy + 18.5; // borde inferior del puño inferior entrelazado
     const flexA = clamp(-norm, 0, 1), flexB = clamp(norm, 0, 1);
     const humA = dist([sxA, syA], [exA, eyA]), forA = dist([exA, eyA], [hx, hy]);
     const humB = dist([sxB, syB], [exB, eyB]), forB = dist([exB, eyB], [hx, hy]);
@@ -157,8 +167,9 @@
         // húmero con bíceps que se abomba al flexionar
         '<path class="humerus humerus-' + (isA ? 'red' : 'blue') + '" data-len="' + f1(isA ? humA : humB) + '" d="' + upper + '" fill="' + col.skin + '" stroke="' + T.dark + '" stroke-width="2.2"/>' +
         '<path d="' + taperedLimbPath(sx + (ex - sx) * 0.25, sy + (ey - sy) * 0.25, sx + (ex - sx) * 0.7, sy + (ey - sy) * 0.7, 6, 3, (isA ? -1 : 1) * (3 + flex * 6)) + '" fill="' + col.shade + '" opacity="0.28"/>' +
-        // manga de la camiseta + deltoides
-        '<ellipse cx="' + f1(sx) + '" cy="' + f1(sy) + '" rx="27" ry="24" fill="' + T.jersey + '" stroke="' + T.main + '" stroke-width="2.4"/>' +
+        // manga de la camiseta + deltoides (resalte si hay Shoulder Commitment / Transición a Press)
+        (shoulderCommit === side ? '<ellipse class="shoulder-commit-ring" cx="' + f1(sx) + '" cy="' + f1(sy) + '" rx="33" ry="29" fill="none" stroke="#f97316" stroke-width="3" stroke-dasharray="6 3" opacity="0.9"/>' : '') +
+        '<ellipse cx="' + f1(sx) + '" cy="' + f1(sy) + '" rx="27" ry="24" fill="' + T.jersey + '" stroke="' + (shoulderCommit === side ? '#fb923c' : T.main) + '" stroke-width="' + (shoulderCommit === side ? 3 : 2.4) + '"/>' +
         '<path d="M ' + f1(sx - 20) + ' ' + f1(sy + 12) + ' Q ' + f1(sx) + ' ' + f1(sy + 20) + ' ' + f1(sx + 20) + ' ' + f1(sy + 12) + '" fill="none" stroke="' + T.light + '" stroke-width="2" opacity="0.7"/>' +
         '</g>';
     };
@@ -236,7 +247,7 @@
       const prox = left ? proxL : proxR;
       const T = TEAM[side];
       const won = pinWinner === side;
-      const top = 268 - (26 + prox * 14);
+      const top = 268 - (28 + prox * 14);
       const fillTop = 268 - (268 - top) * (won ? 1 : Math.max(0.12, prox));
       return '<g class="pin-pad pin-pad-' + (left ? 'red' : 'blue') + '">' +
         (won ? '<ellipse cx="' + cx + '" cy="' + f1(top + 10) + '" rx="80" ry="34" fill="' + T.main + '" opacity="0.35" filter="url(#' + T.glow + ')"/>' : '') +
@@ -254,10 +265,11 @@
     const nxP = 460 + arcR * Math.cos(nrad), nyP = pivY + arcR * Math.sin(nrad);
     const arcColor = angle < -4 ? '#ef4444' : angle > 4 ? '#38bdf8' : '#eab308';
 
+    const dangerHtml = dangerBy >= 0 ? '<g class="arm-break-warn" transform="translate(' + (dangerBy === 0 ? 116 : 804) + ', 116)"><rect x="-102" y="-24" width="204" height="48" rx="10" fill="rgba(127,29,29,0.95)" stroke="#f97316" stroke-width="2.4" filter="url(#glowRed)"/><text x="0" y="-4" fill="#fef08a" font-size="11.5" font-weight="900" text-anchor="middle">⚠️ POSICIÓN DE PELIGRO</text><text x="0" y="13" fill="#fed7aa" font-size="10.5" font-weight="800" text-anchor="middle">(HÚMERO · ' + Math.round(armBreakRisk[dangerBy] || 75) + '%)</text></g>' : '';
     const foulTxt = foulBy >= 0 ? '<text class="foul-label" x="460" y="392" fill="#fcd34d" font-size="12" font-weight="900" text-anchor="middle">⚖️ ' + foulLabel(st.foulType) + ' · ' + (foulBy === 0 ? 'ROJO' : 'AZUL') + '</text>' : '';
     const strapTxt = strapped ? '<text x="460" y="392" fill="#fde047" font-size="12" font-weight="900" text-anchor="middle"' + (foulBy >= 0 ? ' opacity="0"' : '') + '>🪢 CORREA OFICIAL ATADA</text>' : '';
 
-    return '<svg class="arm-table-svg" viewBox="0 0 920 420" role="img" aria-label="Mesa oficial de pulsos en directo" data-angle="' + angle + '" data-ratio-a="' + (humA / forA).toFixed(3) + '" data-ratio-b="' + (humB / forB).toFixed(3) + '">' +
+    return '<svg class="arm-table-svg" viewBox="0 0 920 420" role="img" aria-label="Mesa oficial de pulsos en directo" data-angle="' + angle + '" data-ratio-a="' + (humA / forA).toFixed(3) + '" data-ratio-b="' + (humB / forB).toFixed(3) + '" data-hand-x="' + f1(hx) + '" data-hand-y="' + f1(hy) + '" data-hand-bottom="' + f1(handBottomY) + '" data-pad-top="' + f1(padTopAtPin) + '">' +
       '<defs>' +
       '<linearGradient id="tblSurface" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="#26324a"/><stop offset="100%" stop-color="#0f1521"/></linearGradient>' +
       '<linearGradient id="jerseyRed" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="#b91c1c"/><stop offset="100%" stop-color="#450a0a"/></linearGradient>' +
@@ -295,7 +307,7 @@
       '<text class="pad-label pad-label-blue" x="624" y="372" fill="' + (pinWinner === 1 ? '#bae6fd' : '#38bdf8') + '" font-size="12.5" font-weight="900" text-anchor="middle">GANA AZUL · PIN ▶</text>' +
       '<text x="460" y="372" fill="#94a3b8" font-size="12" font-weight="800" text-anchor="middle">ÁNGULO: <tspan fill="#f8fafc">' + Math.round(angle) + '°</tspan> · TENSIÓN: <tspan fill="' + stressColor(tension) + '">' + Math.round(tension) + '%</tspan></text>' +
       foulTxt + strapTxt +
-      domHtml + manHtml +
+      domHtml + dangerHtml +
       '</svg>';
   }
 

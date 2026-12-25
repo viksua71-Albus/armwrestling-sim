@@ -34,7 +34,8 @@
   const MANEUVERS = {
     kings_move: { id: 'kings_move', label: "King's Move", icon: '👑', short: 'Bloqueo defensivo extremo con ángulo abierto', color: '#f59e0b' },
     flop_wrist_press: { id: 'flop_wrist_press', label: 'Flop Wrist Press', icon: '🔨', short: 'Muñeca vencida + hombro encima aplastando al pad', color: '#ef4444' },
-    posting_toproll: { id: 'posting_toproll', label: 'Posting Toproll', icon: '🦅', short: 'Arranque alto de nudillos rompiendo el agarre rival', color: '#38bdf8' }
+    posting_toproll: { id: 'posting_toproll', label: 'Posting Toproll', icon: '🦅', short: 'Arranque alto de nudillos rompiendo el agarre rival', color: '#38bdf8' },
+    press_transition: { id: 'press_transition', label: 'Transición a Press', icon: '💥', short: 'Mete el hombro detrás de la mano para romper el bloqueo y rematar el pin', color: '#f97316' }
   };
 
 
@@ -240,6 +241,21 @@
     let runningFoulCount = 0;
     let reviewCount = 0;
     let crackedCount = 0;
+    // v1.8: Setup battle, Tactical Slip, Press Transition, Arm Break danger, Supermatch freshness/bleeding
+    const setupWins = [0, 0];
+    let tacticalSlipCount = 0;
+    let pressTransitionCount = 0;
+    let armBreakWarnings = 0;
+    let safetyConcedeCount = 0;
+    const freshness = [Math.round(stamina[0] * 100), Math.round(stamina[1] * 100)];
+    const residualFatigue = [0, 0]; // 0..0.60 acumulado en Supermatch
+    // Estrategia de Bleeding en Supermatch: luchador con mayor resistencia/experiencia busca desgastar al explosivo en R1-R2
+    let bleedingSpecialist = -1;
+    if (isSupermatch) {
+      const endu0 = fighters[0].tendon * 4.5 + fighters[0].exp * 3.5 + (fighters[0].weight < fighters[1].weight ? 4 : 0);
+      const endu1 = fighters[1].tendon * 4.5 + fighters[1].exp * 3.5 + (fighters[1].weight < fighters[0].weight ? 4 : 0);
+      if (Math.abs(endu0 - endu1) >= 4) bleedingSpecialist = endu0 > endu1 ? 0 : 1;
+    }
     const runningFoulOn = !!opts.runningFoul;
     const musSnap = () => mus.map((m) => ({ grip: Math.round(m.grip * 100), wrist: Math.round(m.wrist * 100), bicep: Math.round(m.bicep * 100) }));
     const pumpNow = () => [mus[0].grip < 0.32 || mus[0].wrist < 0.32, mus[1].grip < 0.32 || mus[1].wrist < 0.32];
@@ -298,12 +314,45 @@
       let slipTriggered = false;
       let cracked = -1;
       let lastF0 = 0, lastF1 = 0, lastTension = 0;
+      // v1.8: Batalla de Setup (Rising / altura de nudillos) antes del ¡GO!
+      const setupScore = [0, 1].map((i) => {
+        const f = fighters[i];
+        const stB = styles[i] === 'toproll' ? 11 : styles[i] === 'hook' ? 4 : -3;
+        return f.leverCm * 1.9 + f.forearmCm * 1.2 + stB + f.exp * 2.1 + f.pronation * 0.24 + f.cupping * 0.18 + f.grip * 1.6 + (rng() - 0.5) * 14;
+      });
+      const setupEdge = clamp(Math.round((setupScore[1] - setupScore[0]) * 3.2), -100, 100);
+      const setupWinner = setupEdge <= -14 ? 0 : setupEdge >= 14 ? 1 : -1;
+      if (setupWinner >= 0) setupWins[setupWinner]++;
+      const roundSetup = {
+        winner: setupWinner,
+        edge: setupEdge,
+        winnerName: setupWinner >= 0 ? fighters[setupWinner].name : null,
+        label: setupWinner >= 0 ? ('✊ SETUP GANADO: ' + fighters[setupWinner].name + ' (+altura)') : '⚖️ Setup equilibrado'
+      };
+      if (setupWinner >= 0) {
+        handCtrl = clamp(handCtrl + (setupWinner === 0 ? -1 : 1) * (12 + Math.min(10, Math.abs(setupEdge) * 0.1)), -100, 100);
+        events.push({ type: 'setup', round: roundNum, by: setupWinner, edge: setupEdge, text: 'Ronda ' + roundNum + ': ' + roundSetup.label });
+      }
+      const bleedingBy = (isSupermatch && roundNum <= 2 && bleedingSpecialist >= 0) ? bleedingSpecialist : -1;
+      const freshnessStart = freshness.slice();
+      let tacticalSlipper = -1;
+      let shoulderCommit = -1;
+      let stallTicks = 0;
+      let prevAngle = 0;
+      const armBreakRisk = [0, 0];
+      let dangerWarned = [false, false];
       const mkStep = (o) => Object.assign({
         tick: stepIdx, angle: 0, strapped, tension: round1(lastTension),
         forceKgA: lastF0, forceKgB: lastF1,
         stamina: [Math.round(avgStam(0) * 100), Math.round(avgStam(1) * 100)],
         muscles: musSnap(), pump: pumpNow(), handCtrl: round1(handCtrl), cracked: cracked >= 0 ? cracked : null,
-        fouls: roundFouls.slice()
+        fouls: roundFouls.slice(),
+        setup: roundSetup,
+        shoulderCommit: shoulderCommit >= 0 ? shoulderCommit : -1,
+        armBreakRisk: [Math.round(armBreakRisk[0]), Math.round(armBreakRisk[1])],
+        dangerBy: armBreakRisk[0] >= 65 ? 0 : (armBreakRisk[1] >= 65 ? 1 : -1),
+        freshness: freshness.slice(),
+        bleedingBy
       }, o);
 
       events.push({
@@ -387,11 +436,19 @@
         if (!triggered) break;
       }
 
-      const roundManeuvers = { kings_move: [false, false], flop_wrist_press: [false, false], posting_toproll: [false, false] };
+      const roundManeuvers = { kings_move: [false, false], flop_wrist_press: [false, false], posting_toproll: [false, false], press_transition: [false, false] };
+      stallTicks = 0; prevAngle = 0; shoulderCommit = -1; armBreakRisk[0] = 0; armBreakRisk[1] = 0;
       for (let tick = 0; tick < 18 && roundWinner === null; tick++) {
         stepIdx++;
-        const eff0 = powerBase[0] * (0.48 + 0.52 * stamina[0]) * (0.86 + rng() * 0.28) * (strapped ? 1.09 : 1.0);
-        const eff1 = powerBase[1] * (0.48 + 0.52 * stamina[1]) * (0.86 + rng() * 0.28) * (strapped ? 1.09 : 1.0);
+        // Ventaja real de altura/palanca del Setup en los primeros ~1.5 s (ticks 0-1)
+        const setupBoost0 = (tick <= 1 && setupWinner === 0) ? (1.09 + Math.min(0.06, Math.abs(setupEdge) / 1600)) : 1.0;
+        const setupBoost1 = (tick <= 1 && setupWinner === 1) ? (1.09 + Math.min(0.06, Math.abs(setupEdge) / 1600)) : 1.0;
+        const strapBoost0 = strapped ? (tacticalSlipper === 0 ? 1.15 : 1.08) : 1.0;
+        const strapBoost1 = strapped ? (tacticalSlipper === 1 ? 1.15 : 1.08) : 1.0;
+        const bleedDrag0 = (bleedingBy === 0 && tick <= 5) ? 0.94 : 1.0;
+        const bleedDrag1 = (bleedingBy === 1 && tick <= 5) ? 0.94 : 1.0;
+        const eff0 = powerBase[0] * (0.48 + 0.52 * stamina[0]) * (0.86 + rng() * 0.28) * strapBoost0 * setupBoost0 * bleedDrag0;
+        const eff1 = powerBase[1] * (0.48 + 0.52 * stamina[1]) * (0.86 + rng() * 0.28) * strapBoost1 * setupBoost1 * bleedDrag1;
 
         const totalEff = eff0 + eff1;
         const tension = clamp((Math.min(eff0, eff1) / Math.max(1, Math.max(eff0, eff1))) * 100, 25, 100);
@@ -490,6 +547,40 @@
           }
         }
 
+        // v1.8: Transición real a Press para rematar (Shoulder Commitment) si el atacante domina >=50° pero se atasca >1.2 s
+        if (Math.abs(angle) >= 50 && Math.abs(angle) < 90 && (Math.abs(angle - prevAngle) < 11 || (activeManeuver && activeManeuver.id === 'kings_move'))) {
+          stallTicks++;
+        } else if (Math.abs(angle) < 46) {
+          stallTicks = 0;
+        }
+        prevAngle = angle;
+        let pressCommitFoulRisk = false;
+        shoulderCommit = -1;
+        if (!activeManeuver && Math.abs(angle) >= 50 && Math.abs(angle) < 89 && (stallTicks >= 2 || (opts.forcePressTransition && tick >= 2))) {
+          const atk = angle < 0 ? 0 : 1;
+          const fAtk = fighters[atk];
+          const qual = styles[atk] === 'press' || fAtk.sidePressure >= 58 || fAtk.weight >= 75 || !!opts.forcePressTransition;
+          if (qual && !roundManeuvers.press_transition[atk] && (opts.forcePressTransition || rng() < 0.55)) {
+            roundManeuvers.press_transition[atk] = true;
+            shoulderCommit = atk;
+            pressTransitionCount++;
+            const boostPct = 22 + Math.round(rng() * 8); // +22%..+30% empuje vertical
+            const push = (atk === 0 ? -1 : 1) * (20 + (boostPct - 22) * 1.4);
+            angle = clamp(angle + push, -90, 90);
+            activeManeuver = { id: 'press_transition', by: atk, label: MANEUVERS.press_transition.label, icon: MANEUVERS.press_transition.icon };
+            maneuversUsed.push({ round: roundNum, id: 'press_transition', label: MANEUVERS.press_transition.label, icon: MANEUVERS.press_transition.icon, by: atk, byName: fAtk.name });
+            maneuverNote = '💥 ¡TRANSICIÓN A PRESS de ' + fAtk.name + '! Mete el hombro detrás de la mano (+' + boostPct + '% empuje vertical) para romper el bloqueo.';
+            events.push({ type: 'maneuver', maneuver: 'press_transition', round: roundNum, by: atk, text: 'Ronda ' + roundNum + ': ' + maneuverNote });
+            // Si el defensor logra frenarlo, sube carga sobre codo/húmero y riesgo de shoulder_below
+            if (Math.abs(angle) < 89) {
+              const prRes = (1.12 - fAtk.tendon * 0.035) * boScale;
+              med[atk].elbowStrain = clamp(med[atk].elbowStrain + 5.8 * prRes, 0, 100);
+              med[atk].humerusRisk = clamp(med[atk].humerusRisk + 4.4 * prRes, 0, 100);
+              if (rng() < 0.22) pressCommitFoulRisk = true;
+            }
+          }
+        }
+
         // Muñeca abierta (cracked) si |handCtrl| > 55: pierde palanca salvo compensación con Flop Wrist Press / King's Move
         cracked = -1;
         if (Math.abs(handCtrl) > 55) {
@@ -507,7 +598,7 @@
         const mDrain = drainBase * 0.26;
         stamina[0] = clamp(stamina[0] - drainBase * (angle > 20 ? 1.25 : 0.92), 0.12, 1.0);
         stamina[1] = clamp(stamina[1] - drainBase * (angle < -20 ? 1.25 : 0.92), 0.12, 1.0);
-        // Reservas musculares diferenciadas por estilo
+        // Reservas musculares diferenciadas por estilo (+Bleeding en R1-R2 en Supermatch)
         for (let i = 0; i < 2; i++) {
           const losing = (i === 0 && angle > 20) || (i === 1 && angle < -20);
           const lf = losing ? 1.25 : 0.95;
@@ -517,7 +608,8 @@
           const bW = st === 'press' ? 1.45 : st === 'hook' ? 1.3 : 0.8;
           mus[i].grip = clamp(mus[i].grip - mDrain * gW * lf * (cracked === i ? 1.3 : 1), 0.05, 1.0);
           mus[i].wrist = clamp(mus[i].wrist - mDrain * wW * lf * (cracked === i ? 1.35 : 1), 0.05, 1.0);
-          mus[i].bicep = clamp(mus[i].bicep - mDrain * bW * lf, 0.05, 1.0);
+          const bleedMult = (bleedingBy >= 0 && bleedingBy !== i) ? 1.24 : 1.0;
+          mus[i].bicep = clamp(mus[i].bicep - mDrain * bW * lf * bleedMult, 0.05, 1.0);
         }
         gripFatigue[0] = clamp(gripFatigue[0] + (isSupermatch ? 0.018 : 0.008), 0, 0.75);
         gripFatigue[1] = clamp(gripFatigue[1] + (isSupermatch ? 0.018 : 0.008), 0, 0.75);
@@ -531,6 +623,32 @@
           med[i].wristPronator = clamp(med[i].wristPronator + (s === 'toproll' ? 3.2 : 2.0) * (tension / 85) * (strapped ? 1.22 : 1.0) * tendRes, 0, 100);
           const armBreak = (losing && Math.abs(angle) > 55) || (s === 'press' && tension > 82);
           med[i].humerusRisk = clamp(med[i].humerusRisk + (armBreak ? 4.4 : 0.9) * tendRes, 0, 100);
+        }
+
+        // v1.8: Slip táctico legal a Correa (|angle| < 25°, primeros ~3 s) si un toproller/pronador pierde el setup o queda atrapado
+        if (!strapped && !slipTriggered && tick <= 3 && Math.abs(angle) < 25) {
+          for (const ci of (rng() < 0.5 ? [0, 1] : [1, 0])) {
+            const fc = fighters[ci], opp = fighters[1 - ci];
+            const wantsStrap = styles[ci] === 'toproll' || (fc.pronation >= 64 && fc.grip <= opp.grip);
+            const lostSetup = setupWinner === 1 - ci;
+            const prob = opts.forceTacticalSlip && roundNum === 1 ? 1.0 : (wantsStrap ? (lostSetup ? 0.26 : 0.13) : 0);
+            if (prob > 0 && rng() < prob) {
+              strapped = true;
+              slipTriggered = true;
+              tacticalSlipper = ci;
+              strapCount++;
+              tacticalSlipCount++;
+              angle = 0;
+              steps.push(mkStep({
+                angle: 0, strapped: true, tension: round1(tension),
+                event: 'tactical_slip', by: ci,
+                note: '🔀 ¡SLIP TÁCTICO A CORREA de ' + fc.name + '! Suelta el agarre en zona neutra (sin falta) para reiniciar en Strap Match y explotar su pronación.'
+              }));
+              events.push({ type: 'tactical_slip', round: roundNum, by: ci, text: 'Ronda ' + roundNum + ': 🔀 Slip táctico a Correa de ' + fc.name + ' (Strap Match).' });
+              break;
+            }
+          }
+          if (tacticalSlipper >= 0 && steps[steps.length - 1] && steps[steps.length - 1].event === 'tactical_slip') continue;
         }
 
         // v1.6: Slip intencionado en posición perdedora (|angle| >= 50° en contra)
@@ -582,12 +700,13 @@
         }
 
         // v1.6: Faltas oficiales WAF (codo fuera del pad / posición perdedora / hombro bajo la mesa)
-        const foulCandidate = kmShoulderFoul && activeManeuver ? activeManeuver.by : (angle > 36 ? 0 : angle < -36 ? 1 : (rng() < 0.5 ? 0 : 1));
+        const shoulderFoulTrig = kmShoulderFoul || pressCommitFoulRisk;
+        const foulCandidate = shoulderFoulTrig && activeManeuver ? activeManeuver.by : (angle > 36 ? 0 : angle < -36 ? 1 : (rng() < 0.5 ? 0 : 1));
         const fCand = fighters[foulCandidate];
         const foulBase = (styles[foulCandidate] === 'press' ? 0.065 : 0.035) + (Math.abs(angle) > 45 ? 0.045 : 0) - fCand.exp * 0.006;
-        if ((kmShoulderFoul || (tick >= 1 && Math.abs(angle) < 88 && rng() < Math.max(0.012, foulBase)))) {
+        if ((shoulderFoulTrig || (tick >= 1 && Math.abs(angle) < 88 && rng() < Math.max(0.012, foulBase)))) {
           const candLosingPos = (foulCandidate === 0 && angle >= 75) || (foulCandidate === 1 && angle <= -75);
-          const fType = kmShoulderFoul ? 'shoulder_below' : candLosingPos ? 'losing_foul' : 'elbow_off';
+          const fType = shoulderFoulTrig ? 'shoulder_below' : candLosingPos ? 'losing_foul' : 'elbow_off';
           const candWinning = (foulCandidate === 0 && angle < -10) || (foulCandidate === 1 && angle > 10);
           roundFouls[foulCandidate]++;
           med[foulCandidate].fouls++;
@@ -621,6 +740,60 @@
               note: `⚖️ 1.ª falta de ${fCand.name}: ${FT.label}${fType === 'shoulder_below' ? ' (abuso del King\'s Move)' : ''}. Aviso oficial y reinicio al centro.` }));
             events.push({ type: 'foul_warn', round: roundNum, by: foulCandidate, foulType: fType, text: `Ronda ${roundNum}: ⚖️ ${FT.label} de ${fCand.name}. Aviso y reinicio.` });
             continue;
+          }
+        }
+
+        // v1.8: Posición de peligro estructural (Arm Break Position)
+        for (let i = 0; i < 2; i++) {
+          const trapped = (i === 0 && angle >= 58) || (i === 1 && angle <= -58);
+          const lowFat = mus[i].bicep < 0.28 || mus[i].wrist < 0.28;
+          const highHum = med[i].humerusRisk >= 66;
+          if (trapped && tension >= 64 && ((lowFat && med[i].humerusRisk >= 34) || highHum || (opts.forceArmBreak && i === (angle > 0 ? 0 : 1)))) {
+            const add = 18 + (Math.abs(angle) - 58) * 0.6 + (lowFat ? 16 : 0) + (highHum ? 14 : 0) + (opts.forceArmBreak ? 36 : 0);
+            armBreakRisk[i] = clamp(armBreakRisk[i] + add, 0, 100);
+            med[i].humerusRisk = clamp(med[i].humerusRisk + 4.8 * boScale, 0, 100);
+            if (armBreakRisk[i] >= 65 && !dangerWarned[i]) {
+              dangerWarned[i] = true;
+              armBreakWarnings++;
+              events.push({ type: 'arm_break_warn', round: roundNum, by: i, risk: Math.round(armBreakRisk[i]), text: 'Ronda ' + roundNum + ': ⚠️ POSICIÓN DE PELIGRO (HÚMERO) para ' + fighters[i].name + ' (' + Math.round(armBreakRisk[i]) + '%).' });
+            }
+          } else {
+            armBreakRisk[i] = clamp(armBreakRisk[i] - 12, 0, 100);
+          }
+        }
+
+        // Umbral crítico de posición de peligro (>= 88%): cede pin voluntariamente o Parada médica de seguridad
+        const abCrit = armBreakRisk[0] >= 88 ? 0 : (armBreakRisk[1] >= 88 ? 1 : -1);
+        if (abCrit >= 0 && Math.abs(angle) >= 58) {
+          const concedeVol = opts.forceArmBreak === 'tko' ? false : (opts.forceArmBreak === 'concede' ? true : rng() < 0.76);
+          if (concedeVol) {
+            roundWinner = 1 - abCrit;
+            roundMethod = 'Cede pin (evita fractura)';
+            safetyConcedeCount++;
+            // Si forzó demasiado antes de ceder, queda lesión real en el parte médico
+            if (med[abCrit].humerusRisk >= 64) {
+              med[abCrit].humerusRisk = clamp(med[abCrit].humerusRisk + 9, 0, 100);
+              med[abCrit].elbowStrain = clamp(med[abCrit].elbowStrain + 6, 0, 100);
+            }
+            steps.push(mkStep({
+              angle: abCrit === 0 ? 90 : -90, tension: round1(tension),
+              event: 'safety_concede', winner: roundWinner, by: abCrit,
+              note: '🛡️ ' + fighters[abCrit].name + ' cede el pin voluntariamente por seguridad (evita fractura de húmero · riesgo ' + Math.round(armBreakRisk[abCrit]) + '%).'
+            }));
+            events.push({ type: 'safety_concede', round: roundNum, by: abCrit, winner: roundWinner, text: 'Ronda ' + roundNum + ': 🛡️ ' + fighters[abCrit].name + ' cede el pin por seguridad (evita fractura).' });
+            break;
+          } else {
+            roundWinner = 1 - abCrit;
+            roundMethod = 'Parada médica (TKO)';
+            matchStopReason = 'Parada médica';
+            med[abCrit].humerusRisk = clamp(Math.max(med[abCrit].humerusRisk, 86), 0, 100);
+            steps.push(mkStep({
+              angle: abCrit === 0 ? 90 : -90, tension: 100,
+              event: 'medical_stop', by: abCrit,
+              note: '🛑 ¡PARADA MÉDICA DE SEGURIDAD (TKO · Peligro de húmero)! El árbitro detiene el pulso para proteger el brazo de ' + fighters[abCrit].name + '.'
+            }));
+            events.push({ type: 'medical_stop', round: roundNum, by: abCrit, winner: roundWinner, text: 'Ronda ' + roundNum + ': 🛑 TKO médico · Peligro de húmero para ' + fighters[abCrit].name + '.' });
+            break;
           }
         }
 
@@ -671,14 +844,13 @@
         else if (angle < -15) note = `${fighters[0].name} gana ángulo y domina la pronación (${Math.round(Math.abs(angle))}°).`;
         else note = `${fighters[1].name} impone presión lateral y abre el brazo rival (${Math.round(Math.abs(angle))}°).`;
 
-        steps.push({
-          tick: stepIdx, angle: round1(angle), strapped, tension: round1(tension),
+        steps.push(mkStep({
+          angle: round1(angle), strapped, tension: round1(tension),
           forceKgA: forceKg0, forceKgB: forceKg1,
-          stamina: [Math.round(avgStam(0) * 100), Math.round(avgStam(1) * 100)], muscles: musSnap(), pump: pumpNow(), handCtrl: round1(handCtrl), cracked: cracked >= 0 ? cracked : null, fouls: roundFouls.slice(),
           event: activeManeuver ? 'maneuver' : 'pull',
           maneuver: activeManeuver,
-          note: maneuverNote || note
-        });
+          note: maneuverNote || (armBreakRisk[0] >= 65 ? '⚠️ POSICIÓN DE PELIGRO (HÚMERO) para ' + fighters[0].name + '! ' + note : armBreakRisk[1] >= 65 ? '⚠️ POSICIÓN DE PELIGRO (HÚMERO) para ' + fighters[1].name + '! ' + note : note)
+        }));
       }
 
       if (roundWinner === null) {
@@ -747,7 +919,9 @@
       }
       if (roundWinner === null) { roundWinner = angle <= 0 ? 0 : 1; }
 
-      const durSec = isFlashPin ? round1(0.6 + steps.length * 0.45 + rng() * 0.35) : round1(steps.length * 1.15);
+      const warScale = (steps.length >= 10 && peakTension >= 68) ? 1.65 : 1.18;
+      const durSec = isFlashPin ? round1(0.6 + steps.length * 0.45 + rng() * 0.35) : round1(steps.length * warScale);
+      const roundTag = (isFlashPin || durSec < 3.0) ? 'flash' : (durSec >= 18.0 || (steps.length >= 11 && peakTension >= 74)) ? 'war' : 'normal';
       if (isFlashPin && (!fastestFlashPin || durSec < fastestFlashPin.sec)) {
         fastestFlashPin = { sec: durSec, by: roundWinner, byName: fighters[roundWinner].name, vsName: fighters[1 - roundWinner].name };
       }
@@ -778,6 +952,10 @@
       rounds.push({
         round: roundNum,
         styles,
+        setup: roundSetup,
+        bleedingBy,
+        roundTag,
+        freshnessStart,
         strapped,
         refGrip,
         medCheck,
@@ -800,15 +978,26 @@
         ]
       });
 
-      // Recuperación parcial entre rondas (descanso oficial de 45 s en Supermatch)
-      const recov = isSupermatch ? 0.15 : 0.12;
+      // v1.8: Fatiga residual real proporcional a duración y dureza en Supermatch (Flash Pin ~4-6% vs Guerra >18s ~18-32%)
+      const baseRes = roundTag === 'flash' ? (0.04 + rng() * 0.02)
+        : roundTag === 'war' ? (0.18 + Math.min(0.14, (durSec - 16) * 0.008 + (peakTension / 100) * 0.06))
+        : (0.09 + Math.min(0.06, durSec * 0.004));
       for (let i = 0; i < 2; i++) {
-        mus[i].grip = clamp(mus[i].grip + recov * 0.9, 0.08, 0.96);
-        mus[i].wrist = clamp(mus[i].wrist + recov * 0.85, 0.08, 0.96);
-        mus[i].bicep = clamp(mus[i].bicep + recov * 1.05, 0.08, 0.96);
+        const bleedExtra = (bleedingBy >= 0 && bleedingBy !== i) ? 1.25 : (bleedingBy === i ? 0.82 : 1.0);
+        const loseExtra = i !== roundWinner ? 1.12 : 0.94;
+        const addRes = isSupermatch ? (baseRes * bleedExtra * loseExtra) : (baseRes * 0.55);
+        residualFatigue[i] = clamp(residualFatigue[i] + addRes, 0, 0.68);
+        const maxCap = clamp(1.0 - residualFatigue[i], 0.28, 0.98);
+        const recov = isSupermatch ? (roundTag === 'war' ? 0.09 : 0.16) : 0.12;
+        mus[i].grip = clamp(mus[i].grip + recov * 0.9, 0.08, maxCap);
+        mus[i].wrist = clamp(mus[i].wrist + recov * 0.85, 0.08, maxCap);
+        mus[i].bicep = clamp(mus[i].bicep + recov * 1.05, 0.08, maxCap);
         stamina[i] = avgStam(i);
+        freshness[i] = Math.round(maxCap * 100);
         pumpCarry[i] = mus[i].grip < 0.32 || mus[i].wrist < 0.32;
       }
+      rounds[rounds.length - 1].freshnessAfter = freshness.slice();
+      rounds[rounds.length - 1].residualAdded = round1(baseRes * 100);
 
       if (matchStopReason === 'Parada médica') {
         winner = roundWinner;
@@ -898,6 +1087,13 @@
       reviewCount,
       crackedCount,
       styleSwitches,
+      setupWins,
+      tacticalSlipCount,
+      pressTransitionCount,
+      armBreakWarnings,
+      safetyConcedeCount,
+      freshnessEnd: freshness.slice(),
+      bleedingSpecialist,
       maneuvers: maneuversUsed,
       durationSec: round1(rounds.reduce((acc, r) => acc + r.durationSec, 0)),
       medical

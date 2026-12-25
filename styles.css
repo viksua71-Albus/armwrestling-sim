@@ -529,3 +529,8 @@ dialog.modal::backdrop { background: rgba(5, 7, 11, 0.78); backdrop-filter: blur
 .ref-review-banner.running { background: rgba(120,53,15,0.92); color: #fef08a; border: 2px solid #facc15; }
 /* v1.7: cartel de maniobra centrado y despejado, fuera de la mesa */
 .table-card > .arena-maneuver-banner { display: flex; width: max-content; margin: 0 auto 8px; }
+
+/* v1.8: Frescura Supermatch, Setup badge y posición de peligro */
+.fresh-tag { margin-top: 3px; font-size: 10.5px; font-weight: 800; color: #86efac; letter-spacing: 0.02em; }
+.fresh-tag.low { color: #fb923c; }
+.setup-badge { font-weight: 900; letter-spacing: 0.02em; }
