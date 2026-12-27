@@ -249,6 +249,16 @@
     let safetyConcedeCount = 0;
     const freshness = [Math.round(stamina[0] * 100), Math.round(stamina[1] * 100)];
     const residualFatigue = [0, 0]; // 0..0.60 acumulado en Supermatch
+    // v1.9: Contención de dedos, Riser, Sticky Point, Pin automático por falta en posición perdedora, Sobrecarga de tendón
+    const tendonStrain = [
+      clamp(Math.round(((opts.stateA && opts.stateA.damage) || 0) * 0.45), 0, 50),
+      clamp(Math.round(((opts.stateB && opts.stateB.damage) || 0) * 0.45), 0, 50)
+    ];
+    let fingerOpenEvents = 0;
+    const riserWins = [0, 0];
+    let stickyPointCount = 0;
+    let stickyComebacks = 0;
+    let losingFoulAutoPins = 0;
     // Estrategia de Bleeding en Supermatch: luchador con mayor resistencia/experiencia busca desgastar al explosivo en R1-R2
     let bleedingSpecialist = -1;
     if (isSupermatch) {
@@ -341,6 +351,13 @@
       let prevAngle = 0;
       const armBreakRisk = [0, 0];
       let dangerWarned = [false, false];
+      // v1.9: Contención de dedos (100% -> 0%), duelo de Riser (-100..+100), Sticky Point
+      const fingers = [clamp(Math.round(88 + mus[0].grip * 12), 45, 100), clamp(Math.round(88 + mus[1].grip * 12), 45, 100)];
+      let fingerWarned = [false, false];
+      let riser = clamp(Math.round(setupEdge * 0.72), -75, 75);
+      if (riser <= -18) riserWins[0]++; else if (riser >= 18) riserWins[1]++;
+      let stickyTriggered = [false, false];
+      let stickyBy = -1;
       const mkStep = (o) => Object.assign({
         tick: stepIdx, angle: 0, strapped, tension: round1(lastTension),
         forceKgA: lastF0, forceKgB: lastF1,
@@ -352,7 +369,11 @@
         armBreakRisk: [Math.round(armBreakRisk[0]), Math.round(armBreakRisk[1])],
         dangerBy: armBreakRisk[0] >= 65 ? 0 : (armBreakRisk[1] >= 65 ? 1 : -1),
         freshness: freshness.slice(),
-        bleedingBy
+        bleedingBy,
+        fingers: [Math.round(fingers[0]), Math.round(fingers[1])],
+        riser: Math.round(riser),
+        tendonStrain: [Math.round(tendonStrain[0]), Math.round(tendonStrain[1])],
+        stickyPoint: -1
       }, o);
 
       events.push({
@@ -438,17 +459,35 @@
 
       const roundManeuvers = { kings_move: [false, false], flop_wrist_press: [false, false], posting_toproll: [false, false], press_transition: [false, false] };
       stallTicks = 0; prevAngle = 0; shoulderCommit = -1; armBreakRisk[0] = 0; armBreakRisk[1] = 0;
+      stickyTriggered = [false, false];
       for (let tick = 0; tick < 18 && roundWinner === null; tick++) {
         stepIdx++;
-        // Ventaja real de altura/palanca del Setup en los primeros ~1.5 s (ticks 0-1)
+        // v1.9: Duelo continuo de Riser (altura de nudillos)
+        {
+          const rPow = [0, 1].map((i) => {
+            const f = fighters[i];
+            const stM = styles[i] === 'toproll' ? 1.14 : styles[i] === 'hook' ? 0.96 : 0.90;
+            return (f.leverCm * 2.1 + f.pronation * 0.52 + f.grip * 1.9) * stM * (0.55 + 0.45 * mus[i].wrist) * (strapped ? 1.0 : (0.78 + 0.22 * (fingers[i] / 100)));
+          });
+          const rd = (rPow[1] - rPow[0]) / Math.max(20, rPow[0] + rPow[1]);
+          riser = clamp(riser + rd * 44 + (rng() - 0.5) * 8, -100, 100);
+        }
+
+        // Ventaja real de altura/palanca del Setup (0.0-1.5 s) + Riser + penalización por dedos abiertos (mínima en Strap) + corte por Tendon Strain
         const setupBoost0 = (tick <= 1 && setupWinner === 0) ? (1.09 + Math.min(0.06, Math.abs(setupEdge) / 1600)) : 1.0;
         const setupBoost1 = (tick <= 1 && setupWinner === 1) ? (1.09 + Math.min(0.06, Math.abs(setupEdge) / 1600)) : 1.0;
+        const riserBoost0 = riser <= -20 ? (1.06 + Math.min(0.07, (-riser - 20) / 1100) + (styles[0] === 'toproll' ? 0.03 : 0)) : 1.0;
+        const riserBoost1 = riser >= 20 ? (1.06 + Math.min(0.07, (riser - 20) / 1100) + (styles[1] === 'toproll' ? 0.03 : 0)) : 1.0;
+        const fingerPen0 = (!strapped && fingers[0] < 35) ? 0.86 : (strapped && fingers[0] < 35 ? 0.97 : 1.0);
+        const fingerPen1 = (!strapped && fingers[1] < 35) ? 0.86 : (strapped && fingers[1] < 35 ? 0.97 : 1.0);
+        const tendonPen0 = tendonStrain[0] >= 55 ? clamp(1 - ((tendonStrain[0] - 55) / 45) * (styles[0] === 'press' ? 0.28 : 0.16), 0.72, 1.0) : 1.0;
+        const tendonPen1 = tendonStrain[1] >= 55 ? clamp(1 - ((tendonStrain[1] - 55) / 45) * (styles[1] === 'press' ? 0.28 : 0.16), 0.72, 1.0) : 1.0;
         const strapBoost0 = strapped ? (tacticalSlipper === 0 ? 1.15 : 1.08) : 1.0;
         const strapBoost1 = strapped ? (tacticalSlipper === 1 ? 1.15 : 1.08) : 1.0;
         const bleedDrag0 = (bleedingBy === 0 && tick <= 5) ? 0.94 : 1.0;
         const bleedDrag1 = (bleedingBy === 1 && tick <= 5) ? 0.94 : 1.0;
-        const eff0 = powerBase[0] * (0.48 + 0.52 * stamina[0]) * (0.86 + rng() * 0.28) * strapBoost0 * setupBoost0 * bleedDrag0;
-        const eff1 = powerBase[1] * (0.48 + 0.52 * stamina[1]) * (0.86 + rng() * 0.28) * strapBoost1 * setupBoost1 * bleedDrag1;
+        const eff0 = powerBase[0] * (0.48 + 0.52 * stamina[0]) * (0.86 + rng() * 0.28) * strapBoost0 * setupBoost0 * riserBoost0 * fingerPen0 * tendonPen0 * bleedDrag0;
+        const eff1 = powerBase[1] * (0.48 + 0.52 * stamina[1]) * (0.86 + rng() * 0.28) * strapBoost1 * setupBoost1 * riserBoost1 * fingerPen1 * tendonPen1 * bleedDrag1;
 
         const totalEff = eff0 + eff1;
         const tension = clamp((Math.min(eff0, eff1) / Math.max(1, Math.max(eff0, eff1))) * 100, 25, 100);
@@ -460,23 +499,64 @@
         if (forceKg0 > med[0].peakForceKg) med[0].peakForceKg = forceKg0;
         if (forceKg1 > med[1].peakForceKg) med[1].peakForceKg = forceKg1;
 
+        // v1.9: Fase explosiva inicial (Flash Hit 0.0-0.8s en tick 0) vs frenado límite en Sticky Point (60°-80°)
         const diffRatio = (eff1 - eff0) / Math.max(20, totalEff);
-        const burst = tick === 0 && Math.abs(diffRatio) > 0.14 ? 1.55 : 1.0;
-        const delta = diffRatio * 96 * burst + (rng() - 0.5) * 16;
+        const flashMult = tick === 0
+          ? (1.28 + (setupWinner >= 0 ? 0.16 : 0) + (Math.abs(riser) >= 20 ? 0.14 : 0) + (Math.abs(diffRatio) > 0.12 ? 0.25 : 0))
+          : 1.0;
+        const delta = diffRatio * 96 * flashMult + (rng() - 0.5) * 16;
         angle = clamp(angle + delta, -90, 90);
+        let stickyHitThisTick = -1;
+        let stickyNote = null;
+        if (Math.abs(angle) >= 60 && Math.abs(angle) <= 86) {
+          const def = angle > 0 ? 0 : 1;
+          const atk = 1 - def;
+          const fDef = fighters[def];
+          const staticStop = clamp(0.18 + fDef.tendon * 0.032 + fDef.exp * 0.018 + mus[def].bicep * 0.18 - (tendonStrain[def] >= 65 ? 0.10 : 0), 0.12, 0.68);
+          if (!stickyTriggered[def] && (opts.forceStickyPoint || rng() < staticStop)) {
+            stickyTriggered[def] = true;
+            stickyBy = def;
+            stickyHitThisTick = def;
+            stickyPointCount++;
+            // Frena el estallido a centímetros del pad (62°-76°) y vacía al atacante
+            const stopAng = clamp(Math.abs(angle) - (4 + rng() * 6), 60, 78);
+            angle = def === 0 ? stopAng : -stopAng;
+            stamina[atk] = clamp(stamina[atk] - 0.14, 0.08, 1.0);
+            mus[atk].bicep = clamp(mus[atk].bicep - 0.12, 0.05, 1.0);
+            stickyNote = '🧱 ¡STICKY POINT de ' + fDef.name + '! Frena el estallido inicial a centímetros del pad (' + Math.round(Math.abs(angle)) + '°) y vacía el tanque de ' + fighters[atk].name + '.';
+            events.push({ type: 'sticky_point', round: roundNum, by: def, angle: round1(angle), text: 'Ronda ' + roundNum + ': ' + stickyNote });
+          }
+        }
         let activeManeuver = null;
-        // v1.6: segundo eje biomecánico continuo — Control de Muñeca / Pronación (handCtrl -100..+100)
+        // v1.6+v1.9: Control de Muñeca (handCtrl) + Contención de Dedos (fingers) afectada por Toproll y Riser
         {
           const hPow = [0, 1].map((i) => {
             const f = fighters[i];
             const st = styles[i];
+            // Quien pierde el Riser tiene serias dificultades para cerrar un Hook
+            const riserHookPen = (st === 'hook' && ((i === 0 && riser >= 20) || (i === 1 && riser <= -20))) ? 0.68 : 1.0;
             const base = st === 'toproll' ? f.pronation * 0.62 + f.cupping * 0.22 + f.grip * 2.2
-              : st === 'hook' ? f.cupping * 0.64 + f.backPressure * 0.2 + f.grip * 2.0
+              : st === 'hook' ? (f.cupping * 0.64 + f.backPressure * 0.2 + f.grip * 2.0) * riserHookPen
               : f.cupping * 0.42 + f.sidePressure * 0.3 + f.grip * 1.6;
             return base * armFactor(f, arm) * (0.45 + 0.55 * mus[i].wrist) * (0.7 + 0.3 * mus[i].grip);
           });
           const hd = (hPow[1] - hPow[0]) / Math.max(20, hPow[0] + hPow[1]);
           handCtrl = clamp(handCtrl + hd * 62 + (rng() - 0.5) * 9, -100, 100);
+
+          // Contención de dedos: los ataques de Toproll abren los dedos del rival (peso muy reducido en Strap Match)
+          const strapFScale = strapped ? 0.22 : 1.0;
+          for (let i = 0; i < 2; i++) {
+            const opp = 1 - i;
+            const oppTop = styles[opp] === 'toproll';
+            const oppRiserAdv = (opp === 0 && riser <= -20) || (opp === 1 && riser >= 20);
+            const fDrain = ((oppTop ? 15 : 5.5) + (oppRiserAdv ? 6 : 0) + (tension / 100) * 5 - fighters[i].grip * 0.7) * strapFScale;
+            fingers[i] = clamp(fingers[i] - Math.max(1.5, fDrain), 0, 100);
+            if (!strapped && fingers[i] < 35 && !fingerWarned[i]) {
+              fingerWarned[i] = true;
+              fingerOpenEvents++;
+              events.push({ type: 'finger_open', round: roundNum, by: i, text: 'Ronda ' + roundNum + ': ✋ Contención de dedos rota para ' + fighters[i].name + ' (' + Math.round(fingers[i]) + '%): pierde palanca de Backpressure.' });
+            }
+          }
         }
         let maneuverNote = null;
         let kmShoulderFoul = false;
@@ -492,6 +572,8 @@
               const push = (ci === 0 ? -1 : 1) * (16 + rng() * 14);
               angle = clamp(angle + push, -90, 90);
               med[ci].wristPronator = clamp(med[ci].wristPronator + 3.2 * boScale, 0, 100);
+              if (!strapped) fingers[1 - ci] = clamp(fingers[1 - ci] - 24, 0, 100);
+              riser = clamp(riser + (ci === 0 ? -24 : 24), -100, 100);
               activeManeuver = { id: 'posting_toproll', by: ci, label: MANEUVERS.posting_toproll.label, icon: MANEUVERS.posting_toproll.icon };
               maneuversUsed.push({ round: roundNum, id: 'posting_toproll', label: MANEUVERS.posting_toproll.label, icon: MANEUVERS.posting_toproll.icon, by: ci, byName: fc.name });
               maneuverNote = `🦅 ¡POSTING TOPROLL de ${fc.name}! Sube los nudillos en el arranque y rompe el agarre de ${opp.name}.`;
@@ -517,6 +599,7 @@
             const kmRes = (1.12 - fDef.tendon * 0.035) * boScale;
             med[def].bicepTendon = clamp(med[def].bicepTendon + 8.5 * kmRes, 0, 100);
             med[def].elbowStrain = clamp(med[def].elbowStrain + 4.5 * kmRes, 0, 100);
+            tendonStrain[def] = clamp(tendonStrain[def] + 13 * kmRes, 0, 100);
             activeManeuver = { id: 'kings_move', by: def, label: MANEUVERS.kings_move.label, icon: MANEUVERS.kings_move.icon };
             maneuversUsed.push({ round: roundNum, id: 'kings_move', label: MANEUVERS.kings_move.label, icon: MANEUVERS.kings_move.icon, by: def, byName: fDef.name });
             maneuverNote = `👑 ¡KING'S MOVE de ${fDef.name}! Bloquea el brazo abierto al borde del pad y vacía el tanque de ${fAtk.name} (tensión extrema en bíceps).`;
@@ -609,7 +692,16 @@
           mus[i].grip = clamp(mus[i].grip - mDrain * gW * lf * (cracked === i ? 1.3 : 1), 0.05, 1.0);
           mus[i].wrist = clamp(mus[i].wrist - mDrain * wW * lf * (cracked === i ? 1.35 : 1), 0.05, 1.0);
           const bleedMult = (bleedingBy >= 0 && bleedingBy !== i) ? 1.24 : 1.0;
-          mus[i].bicep = clamp(mus[i].bicep - mDrain * bW * lf * bleedMult, 0.05, 1.0);
+          const riserBicepMult = ((i === 0 && riser >= 20) || (i === 1 && riser <= -20)) ? 1.22 : 1.0;
+          mus[i].bicep = clamp(mus[i].bicep - mDrain * bW * lf * bleedMult * riserBicepMult, 0.05, 1.0);
+          // v1.9: Sobrecarga real de tendón por abuso de Side Pressure extremo
+          const sideAbuse = (st === 'press' || (activeManeuver && activeManeuver.by === i && (activeManeuver.id === 'flop_wrist_press' || activeManeuver.id === 'press_transition')));
+          if (sideAbuse && tension >= 66) {
+            const tsAdd = (isSupermatch ? 4.2 : 2.5) * (1.15 - fighters[i].tendon * 0.04) * (tension / 85);
+            tendonStrain[i] = clamp(tendonStrain[i] + tsAdd, 0, 100);
+          } else if (tension >= 82 && losing) {
+            tendonStrain[i] = clamp(tendonStrain[i] + (isSupermatch ? 1.5 : 0.8) * (1.15 - fighters[i].tendon * 0.04), 0, 100);
+          }
         }
         gripFatigue[0] = clamp(gripFatigue[0] + (isSupermatch ? 0.018 : 0.008), 0, 0.75);
         gripFatigue[1] = clamp(gripFatigue[1] + (isSupermatch ? 0.018 : 0.008), 0, 0.75);
@@ -629,9 +721,9 @@
         if (!strapped && !slipTriggered && tick <= 3 && Math.abs(angle) < 25) {
           for (const ci of (rng() < 0.5 ? [0, 1] : [1, 0])) {
             const fc = fighters[ci], opp = fighters[1 - ci];
-            const wantsStrap = styles[ci] === 'toproll' || (fc.pronation >= 64 && fc.grip <= opp.grip);
-            const lostSetup = setupWinner === 1 - ci;
-            const prob = opts.forceTacticalSlip && roundNum === 1 ? 1.0 : (wantsStrap ? (lostSetup ? 0.26 : 0.13) : 0);
+            const wantsStrap = styles[ci] === 'toproll' || (fc.pronation >= 64 && fc.grip <= opp.grip) || fingers[ci] < 35;
+            const lostSetup = setupWinner === 1 - ci || fingers[ci] < 35;
+            const prob = opts.forceTacticalSlip && roundNum === 1 ? 1.0 : (wantsStrap ? (lostSetup ? 0.28 : 0.14) : 0);
             if (prob > 0 && rng() < prob) {
               strapped = true;
               slipTriggered = true;
@@ -660,15 +752,18 @@
             med[loser].fouls++;
             totalFouls++;
             foulTypes[loser].intentional_slip++;
-            const losingPos = Math.abs(angle) >= 75;
+            const losingPos = Math.abs(angle) >= 55;
             const lost = losingPos || roundFouls[loser] >= 2;
             if (lost) {
               roundWinner = 1 - loser;
-              roundMethod = losingPos ? 'Falta en posición perdedora (Slip intencionado)' : 'Faltas (Slip intencionado · 2.ª falta)';
+              if (losingPos) losingFoulAutoPins++;
+              roundMethod = losingPos ? 'Falta en posición perdedora → Pin automático (Slip intencionado)' : 'Faltas (Slip intencionado · 2.ª falta)';
               med[loser].foulRoundsLost++;
-              steps.push(mkStep({ angle: round1(angle), event: 'foul_loss', foulBy: loser, foulType: 'intentional_slip',
-                note: `🚫 ¡SLIP INTENCIONADO de ${fighters[loser].name} en posición perdedora! ${losingPos ? 'Pierde la ronda de inmediato (WAF).' : '2.ª falta: pierde la ronda.'}` }));
-              events.push({ type: 'foul_loss', round: roundNum, by: loser, foulType: 'intentional_slip', winner: roundWinner, text: `Ronda ${roundNum}: 🚫 Slip intencionado de ${fighters[loser].name}. Ronda perdida.` });
+              steps.push(mkStep({ angle: losingPos ? (roundWinner === 0 ? -90 : 90) : round1(angle), event: 'foul_loss', foulBy: loser, foulType: 'intentional_slip', autoPin: losingPos,
+                note: losingPos
+                  ? `⚠️ FALTA EN POSICIÓN PERDEDORA → PIN AUTOMÁTICO: ${fighters[loser].name} fuerza slip intencionado a ${Math.round(Math.abs(angle))}° de su pad. Ronda automática para ${fighters[roundWinner].name} (WAF/EvW).`
+                  : `🚫 ¡SLIP INTENCIONADO de ${fighters[loser].name}! 2.ª falta: pierde la ronda.` }));
+              events.push({ type: 'foul_loss', round: roundNum, by: loser, foulType: 'intentional_slip', winner: roundWinner, autoPin: losingPos, text: `Ronda ${roundNum}: ${losingPos ? '⚠️ FALTA EN POSICIÓN PERDEDORA → PIN AUTOMÁTICO' : '🚫 Slip intencionado (2.ª falta)'} de ${fighters[loser].name}.` });
               break;
             }
             steps.push(mkStep({ angle: 0, event: 'foul_warn', foulBy: loser, foulType: 'intentional_slip',
@@ -705,7 +800,7 @@
         const fCand = fighters[foulCandidate];
         const foulBase = (styles[foulCandidate] === 'press' ? 0.065 : 0.035) + (Math.abs(angle) > 45 ? 0.045 : 0) - fCand.exp * 0.006;
         if ((shoulderFoulTrig || (tick >= 1 && Math.abs(angle) < 88 && rng() < Math.max(0.012, foulBase)))) {
-          const candLosingPos = (foulCandidate === 0 && angle >= 75) || (foulCandidate === 1 && angle <= -75);
+          const candLosingPos = (foulCandidate === 0 && angle >= 55) || (foulCandidate === 1 && angle <= -55);
           const fType = shoulderFoulTrig ? 'shoulder_below' : candLosingPos ? 'losing_foul' : 'elbow_off';
           const candWinning = (foulCandidate === 0 && angle < -10) || (foulCandidate === 1 && angle > 10);
           roundFouls[foulCandidate]++;
@@ -715,11 +810,14 @@
           const FT = FOUL_TYPES[fType];
           if (candLosingPos) {
             roundWinner = 1 - foulCandidate;
-            roundMethod = fType === 'shoulder_below' ? 'Falta en posición perdedora (hombro bajo la mesa)' : 'Falta en posición perdedora';
+            losingFoulAutoPins++;
+            roundMethod = fType === 'shoulder_below'
+              ? 'Falta en posición perdedora → Pin automático (hombro bajo)'
+              : 'Falta en posición perdedora → Pin automático';
             med[foulCandidate].foulRoundsLost++;
-            steps.push(mkStep({ angle: round1(angle), event: 'foul_loss', foulBy: foulCandidate, foulType: fType,
-              note: `🚫 ¡${FT.short} de ${fCand.name} a menos de 15° de perder! Por reglamento WAF pierde la ronda de inmediato.` }));
-            events.push({ type: 'foul_loss', round: roundNum, by: foulCandidate, foulType: fType, winner: roundWinner, text: `Ronda ${roundNum}: 🚫 ${FT.label} de ${fCand.name} en posición perdedora. Ronda perdida.` });
+            steps.push(mkStep({ angle: roundWinner === 0 ? -90 : 90, event: 'foul_loss', foulBy: foulCandidate, foulType: fType, autoPin: true,
+              note: `⚠️ FALTA EN POSICIÓN PERDEDORA → PIN AUTOMÁTICO: ${fCand.name} comete ${FT.label.toLowerCase()} a ${Math.round(Math.abs(angle))}° de su pad. Ronda automática para ${fighters[roundWinner].name} (WAF/EvW).` }));
+            events.push({ type: 'foul_loss', round: roundNum, by: foulCandidate, foulType: fType, winner: roundWinner, autoPin: true, text: `Ronda ${roundNum}: ⚠️ FALTA EN POSICIÓN PERDEDORA → PIN AUTOMÁTICO (${FT.label}) de ${fCand.name}.` });
             break;
           } else if (roundFouls[foulCandidate] >= 2) {
             roundWinner = 1 - foulCandidate;
@@ -847,9 +945,10 @@
         steps.push(mkStep({
           angle: round1(angle), strapped, tension: round1(tension),
           forceKgA: forceKg0, forceKgB: forceKg1,
-          event: activeManeuver ? 'maneuver' : 'pull',
+          event: activeManeuver ? 'maneuver' : (stickyHitThisTick >= 0 ? 'sticky_point' : 'pull'),
           maneuver: activeManeuver,
-          note: maneuverNote || (armBreakRisk[0] >= 65 ? '⚠️ POSICIÓN DE PELIGRO (HÚMERO) para ' + fighters[0].name + '! ' + note : armBreakRisk[1] >= 65 ? '⚠️ POSICIÓN DE PELIGRO (HÚMERO) para ' + fighters[1].name + '! ' + note : note)
+          stickyPoint: stickyHitThisTick,
+          note: maneuverNote || stickyNote || (armBreakRisk[0] >= 65 ? '⚠️ POSICIÓN DE PELIGRO (HÚMERO) para ' + fighters[0].name + '! ' + note : armBreakRisk[1] >= 65 ? '⚠️ POSICIÓN DE PELIGRO (HÚMERO) para ' + fighters[1].name + '! ' + note : note)
         }));
       }
 
@@ -926,6 +1025,7 @@
         fastestFlashPin = { sec: durSec, by: roundWinner, byName: fighters[roundWinner].name, vsName: fighters[1 - roundWinner].name };
       }
 
+      if (stickyBy === roundWinner) stickyComebacks++;
       scores[roundWinner]++;
       // Revisión médica en vivo (sin spoilers) si algún brazo entra en zona crítica (>=74) o hay TKO médico
       let medCheck = null;
@@ -963,6 +1063,10 @@
         attempts: roundAttempts,
         musclesAfter: musSnap(),
         pumpAfter: pumpNow(),
+        fingersAfter: [Math.round(fingers[0]), Math.round(fingers[1])],
+        riserEnd: Math.round(riser),
+        tendonStrainAfter: [Math.round(tendonStrain[0]), Math.round(tendonStrain[1])],
+        stickyBy,
         flashPin: isFlashPin,
         fouls: roundFouls.slice(),
         winner: roundWinner,
@@ -995,6 +1099,8 @@
         stamina[i] = avgStam(i);
         freshness[i] = Math.round(maxCap * 100);
         pumpCarry[i] = mus[i].grip < 0.32 || mus[i].wrist < 0.32;
+        // Sobrecarga de tendón apenas recupera en los 45 s de descanso
+        tendonStrain[i] = clamp(tendonStrain[i] - (isSupermatch ? 4 : 6), 0, 100);
       }
       rounds[rounds.length - 1].freshnessAfter = freshness.slice();
       rounds[rounds.length - 1].residualAdded = round1(baseRes * 100);
@@ -1042,11 +1148,14 @@
       if (elbow >= 75) injuries.push({ zone: 'Codo', level: 'grave', text: 'Epicondilitis medial aguda (codo de pulsista)' });
       else if (elbow >= 48) injuries.push({ zone: 'Codo', level: 'moderada', text: 'Inflamación articular de codo' });
       if (wrist >= 72) injuries.push({ zone: 'Muñeca y pronador', level: 'moderada', text: 'Distensión de pronador redondo y flexores de muñeca' });
+      const tsEnd = Math.round(tendonStrain[i]);
+      if (tsEnd >= 78) injuries.push({ zone: 'Tendón braquiorradial / epitróclea', level: 'grave', text: 'Epitrocleitis aguda por sobrecarga severa de tendón (Side Pressure / King\'s Move)' });
+      else if (tsEnd >= 55) injuries.push({ zone: 'Tendón braquiorradial / epitróclea', level: 'moderada', text: 'Tendinitis / sobrecarga de tendón en codo y braquiorradial' });
 
       let suspensionDays = 0;
       if (matchStopReason === 'Parada médica' && i !== winner) suspensionDays = 35 + Math.round(rng() * 15);
-      else if (humerus >= 82 || bicep >= 82 || elbow >= 82) suspensionDays = 18 + Math.round(Math.max(0, overall - 58) * 0.45);
-      else if (overall >= 66) suspensionDays = 7 + Math.round((overall - 66) * 0.45);
+      else if (humerus >= 82 || bicep >= 82 || elbow >= 82 || tsEnd >= 78) suspensionDays = 18 + Math.round(Math.max(0, Math.max(overall, tsEnd) - 58) * 0.45);
+      else if (overall >= 66 || tsEnd >= 55) suspensionDays = 7 + Math.round(Math.max(0, Math.max(overall - 66, tsEnd - 55)) * 0.45);
       else if (overall >= 56 && i !== winner) suspensionDays = 3 + Math.round((overall - 56) * 0.35);
       suspensionDays = clamp(suspensionDays, 0, 60);
 
@@ -1059,6 +1168,7 @@
         bicepTendon: bicep, elbowStrain: elbow, wristPronator: wrist, humerusRisk: humerus,
         overallStress: overall, peakForceKg: round1(m.peakForceKg), fouls: m.fouls,
         staminaEnd: Math.round(avgStam(i) * 100), musclesEnd: musSnap()[i], forearmPump: pumpNow()[i],
+        fingersEnd: (rounds.length && rounds[rounds.length - 1].fingersAfter) ? rounds[rounds.length - 1].fingersAfter[i] : 100, tendonStrainEnd: tsEnd,
         foulTypes: Object.assign({}, foulTypes[i]), injuries, suspensionDays, status
       };
     });
@@ -1094,6 +1204,12 @@
       safetyConcedeCount,
       freshnessEnd: freshness.slice(),
       bleedingSpecialist,
+      fingerOpenEvents,
+      riserWins,
+      stickyPointCount,
+      stickyComebacks,
+      losingFoulAutoPins,
+      tendonStrainEnd: [Math.round(tendonStrain[0]), Math.round(tendonStrain[1])],
       maneuvers: maneuversUsed,
       durationSec: round1(rounds.reduce((acc, r) => acc + r.durationSec, 0)),
       medical

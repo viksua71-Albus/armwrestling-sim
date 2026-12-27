@@ -435,8 +435,8 @@
       <!-- Cabecera -->
       <text x="16" y="20" fill="#eab308" font-size="11.5" font-weight="900" letter-spacing="0.08em">📡 TELEMETRÍA EN VIVO · RONDA ${roundNum || 1}</text>
       <text x="370" y="20" fill="#f87171" font-size="11.5" font-weight="800">🔴 ${esc(nA.slice(0, 18))}: ${Number(last.forceKgA || 0).toFixed(1)} kg</text>
-      <text x="610" y="20" fill="#38bdf8" font-size="11.5" font-weight="800">🔵 ${esc(nB.slice(0, 18))}: ${Number(last.forceKgB || 0).toFixed(1)} kg</text>
-      <text x="904" y="20" fill="#e2e8f0" font-size="11" font-weight="700" text-anchor="end">Ángulo: ${Math.round(Number(last.angle) || 0)}°</text>
+      <text x="540" y="20" fill="#38bdf8" font-size="11.5" font-weight="800">🔵 ${esc(nB.slice(0, 18))}: ${Number(last.forceKgB || 0).toFixed(1)} kg</text>
+      <text x="904" y="20" fill="#e2e8f0" font-size="11" font-weight="700" text-anchor="end">📐 Riser: ${(last.riser || 0) > 0 ? '+' : ''}${Math.round(Number(last.riser) || 0)} · Ángulo: ${Math.round(Number(last.angle) || 0)}°</text>
 
       <!-- Zonas de ángulo -->
       <rect x="${padL}" y="${padT}" width="${iw}" height="${ih / 2}" fill="rgba(56,189,248,0.05)"/>
