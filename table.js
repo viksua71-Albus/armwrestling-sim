@@ -81,7 +81,7 @@
 
   // Mesa de pulsos SVG estilo retransmisión (920×400)
   // angle: -90 (Pin Rojo / gana A a la izquierda) .. 0 (centro) .. +90 (Pin Azul / gana B a la derecha)
-  const FOUL_SHORT = { elbow_off: 'CODO FUERA DEL PAD', losing_foul: 'POSICIÓN PERDEDORA', shoulder_below: 'HOMBRO BAJO LA MESA', intentional_slip: 'SLIP INTENCIONADO' };
+  const FOUL_SHORT = { elbow_off: 'CODO FUERA DEL PAD', losing_foul: 'POSICIÓN PERDEDORA', shoulder_below: 'HOMBRO BAJO LA MESA', intentional_slip: 'SLIP INTENCIONADO', sweat_slip: 'RESBALÓN (SUDOR)' };
   function foulLabel(t) { return FOUL_SHORT[t] || 'FALTA DE CODO'; }
 
   function renderTableSVG(st) {
@@ -96,6 +96,8 @@
     const maneuver = st.maneuver || null;
     const foulBy = st.foulBy != null ? st.foulBy : -1;
     const shoulderCommit = st.shoulderCommit != null ? st.shoulderCommit : -1;
+    const bodyPos = Array.isArray(st.bodyPos) ? st.bodyPos : [78, 78];
+    const stances = Array.isArray(st.stances) ? st.stances : ['leg_hook', 'leg_hook'];
     const armBreakRisk = st.armBreakRisk || [0, 0];
     const dangerBy = st.dangerBy != null ? st.dangerBy : (armBreakRisk[0] >= 65 ? 0 : armBreakRisk[1] >= 65 ? 1 : -1);
     const pinWinner = st.pinWinner != null ? st.pinWinner : (angle <= -88 ? 0 : angle >= 88 ? 1 : -1);
@@ -140,8 +142,12 @@
       const ex = isA ? exA : exB, ey = isA ? eyA : eyB;
       const flex = isA ? flexA : flexB;
       const dir = isA ? 1 : -1; // hacia el centro
-      const cx = sx - dir * 44; // centro del torso
-      const lean = norm * 10;
+      const bp = clamp(Number(bodyPos[side] != null ? bodyPos[side] : 78), 0, 100);
+      const posLost = bp < 40;
+      const stanceKey = stances[side] || 'leg_hook';
+      const stanceShift = posLost ? (-dir * 9) : (bp >= 75 ? (stanceKey === 'shoulder_behind' ? dir * 5 : dir * 3) : 0);
+      const cx = sx - dir * 44 + stanceShift; // centro del torso refleja posición de cuerpo/pierna
+      const lean = norm * 10 + (posLost ? -dir * 4 : 0);
       const headX = cx + dir * 22 + lean * 0.4, headY = 126;
       const upper = taperedLimbPath(sx, sy, ex, ey, 25, 16, (isA ? -1 : 1) * (7 + flex * 11));
       const losing = pinWinner === 1 - side;
@@ -167,8 +173,9 @@
         // húmero con bíceps que se abomba al flexionar
         '<path class="humerus humerus-' + (isA ? 'red' : 'blue') + '" data-len="' + f1(isA ? humA : humB) + '" d="' + upper + '" fill="' + col.skin + '" stroke="' + T.dark + '" stroke-width="2.2"/>' +
         '<path d="' + taperedLimbPath(sx + (ex - sx) * 0.25, sy + (ey - sy) * 0.25, sx + (ex - sx) * 0.7, sy + (ey - sy) * 0.7, 6, 3, (isA ? -1 : 1) * (3 + flex * 6)) + '" fill="' + col.shade + '" opacity="0.28"/>' +
-        // manga de la camiseta + deltoides (resalte si hay Shoulder Commitment / Transición a Press)
+        // manga de la camiseta + deltoides (resalte si hay Shoulder Commitment o pérdida de posición corporal)
         (shoulderCommit === side ? '<ellipse class="shoulder-commit-ring" cx="' + f1(sx) + '" cy="' + f1(sy) + '" rx="33" ry="29" fill="none" stroke="#f97316" stroke-width="3" stroke-dasharray="6 3" opacity="0.9"/>' : '') +
+        (posLost ? '<ellipse class="pos-lost-ring" cx="' + f1(sx) + '" cy="' + f1(sy) + '" rx="34" ry="30" fill="none" stroke="#ef4444" stroke-width="2.6" stroke-dasharray="4 3" opacity="0.88"/>' : '') +
         '<ellipse cx="' + f1(sx) + '" cy="' + f1(sy) + '" rx="27" ry="24" fill="' + T.jersey + '" stroke="' + (shoulderCommit === side ? '#fb923c' : T.main) + '" stroke-width="' + (shoulderCommit === side ? 3 : 2.4) + '"/>' +
         '<path d="M ' + f1(sx - 20) + ' ' + f1(sy + 12) + ' Q ' + f1(sx) + ' ' + f1(sy + 20) + ' ' + f1(sx + 20) + ' ' + f1(sy + 12) + '" fill="none" stroke="' + T.light + '" stroke-width="2" opacity="0.7"/>' +
         '</g>';
@@ -466,7 +473,7 @@
 
       <!-- Pie leyenda -->
       <text x="${padL}" y="${H - 8}" fill="#facc15" font-size="10" font-weight="700">━ Ángulo mesa (-90° Rojo / +90° Azul)</text>
-      <text x="${W / 2}" y="${H - 8}" fill="#94a3b8" font-size="10" text-anchor="middle">┄ Fuerza instantánea Rojo / Azul (kg)</text>
+      <text x="${W / 2}" y="${H - 8}" fill="#94a3b8" font-size="10" text-anchor="middle">┄ Fuerza (kg) · 🦵 Pos: ${Math.round(last.bodyPos ? last.bodyPos[0] : 78)}% / ${Math.round(last.bodyPos ? last.bodyPos[1] : 78)}%</text>
       <text x="${W - padR}" y="${H - 8}" fill="#94a3b8" font-size="10" text-anchor="end">${steps.length} fase(s) registrada(s)</text>
     </svg>`;
   }

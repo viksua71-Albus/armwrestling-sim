@@ -4,17 +4,17 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#0b0e14">
-  <meta name="description" content="Armwrestling Sim v1.9 — Simulador de pulsos profesionales con doble eliminación oficial, brazo derecho e izquierdo, técnicas reales, parte médico y Salón de la Fama.">
+  <meta name="description" content="Armwrestling Sim v2.0 — Simulador de pulsos profesionales con doble eliminación oficial, brazo derecho e izquierdo, técnicas reales, parte médico y Salón de la Fama.">
   <link rel="manifest" href="manifest.json">
   <link rel="icon" href="icons/icon.svg" type="image/svg+xml">
-  <title>Armwrestling Sim v1.9 · Simulador de pulsos y torneos WAF</title>
-  <link rel="stylesheet" href="styles.css?v=1.9">
+  <title>Armwrestling Sim v2.0 · Simulador de pulsos y torneos WAF</title>
+  <link rel="stylesheet" href="styles.css?v=2.0">
 </head>
 <body>
   <header class="topbar">
     <div class="brand">
       <span class="brand-ico">💪</span>
-      <div><b>ARMWRESTLING</b> <span class="brand-sub">SIM</span> <span class="ver">v1.9</span></div>
+      <div><b>ARMWRESTLING</b> <span class="brand-sub">SIM</span> <span class="ver">v2.0</span></div>
     </div>
     <nav class="tabs" id="tabs-top" aria-label="Secciones">
       <button class="tab" data-view="setup" type="button">Competidores</button>
@@ -279,6 +279,7 @@
               <option value="double" selected>🏆 Doble eliminación oficial (WAF)</option>
               <option value="single">⚡ Eliminación directa (con 3.º puesto)</option>
               <option value="league">🏅 Liga (todos contra todos + Playoffs Top 4)</option>
+                <option value="two_arm">🏆 Campeonato a dos brazos (Absoluto: Derecho + Izquierdo)</option>
             </select>
           <label class="chk-inline" title="Regla estilo East vs West: si el luchador que va ganando comete una falta leve de codo, la ronda NO se detiene; la falta se suma y el pulso sigue."><input id="t-running-foul" type="checkbox" checked> ⚡ Running Foul (East vs West)</label>
           </label>
@@ -494,18 +495,18 @@
     </div>
   </dialog>
 
-  <script src="db.js?v=1.9"></script>
-  <script src="sim.js?v=1.9"></script>
-  <script src="table.js?v=1.9"></script>
-  <script src="faces.js?v=1.9"></script>
-  <script src="audio.js?v=1.9"></script>
-  <script src="bulk.js?v=1.9"></script>
-  <script src="countdown.js?v=1.9"></script>
-  <script src="elo.js?v=1.9"></script>
-  <script src="career.js?v=1.9"></script>
-  <script src="tourney.js?v=1.9"></script>
-  <script src="hof.js?v=1.9"></script>
-  <script src="profile.js?v=1.9"></script>
+  <script src="db.js?v=2.0"></script>
+  <script src="sim.js?v=2.0"></script>
+  <script src="table.js?v=2.0"></script>
+  <script src="faces.js?v=2.0"></script>
+  <script src="audio.js?v=2.0"></script>
+  <script src="bulk.js?v=2.0"></script>
+  <script src="countdown.js?v=2.0"></script>
+  <script src="elo.js?v=2.0"></script>
+  <script src="career.js?v=2.0"></script>
+  <script src="tourney.js?v=2.0"></script>
+  <script src="hof.js?v=2.0"></script>
+  <script src="profile.js?v=2.0"></script>
   <!-- ============ MODAL: COMPARADOR CARA A CARA (RADAR 6 EJES) ============ -->
   <dialog id="dlg-compare" class="modal modal-wide">
     <form method="dialog" class="modal-head">
@@ -524,8 +525,8 @@
     </div>
   </dialog>
 
-  <script src="compare.js?v=1.9"></script>
-  <script src="broadcast.js?v=1.9"></script>
-  <script src="app.js?v=1.9"></script>
+  <script src="compare.js?v=2.0"></script>
+  <script src="broadcast.js?v=2.0"></script>
+  <script src="app.js?v=2.0"></script>
 </body>
 </html>

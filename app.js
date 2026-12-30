@@ -319,6 +319,10 @@
     // Si es combate de torneo
     if (isTourney && state.tourney) {
       const stats = Object.assign({}, HOF.matchStats(res), { flashPinCount: s.flashPinCount || 0 });
+      if (TRN.updateNightWear && s.medical) {
+        TRN.updateNightWear(state.tourney, profA.id, s.medical[0], s.arm);
+        TRN.updateNightWear(state.tourney, profB.id, s.medical[1], s.arm);
+      }
       TRN.recordResult(state.tourney, opts.tourneyMatchId, s.winner, s.scores, s.method, stats);
       if (state.tourney.done && !state.tourney.recordedInHof) {
         state.tourney.recordedInHof = true;
@@ -452,6 +456,12 @@
           freshness: st.freshness || r.freshnessStart || [100, 100], bleedingBy: st.bleedingBy != null ? st.bleedingBy : (r.bleedingBy != null ? r.bleedingBy : -1),
           fingers: st.fingers || [100, 100], riser: st.riser != null ? st.riser : 0,
           tendonStrain: st.tendonStrain || [0, 0], stickyPoint: st.stickyPoint != null ? st.stickyPoint : -1, autoPin: !!st.autoPin,
+          stances: st.stances || r.stances || ['leg_hook', 'leg_hook'],
+          bodyPos: st.bodyPos || [78, 78],
+          readCounter: st.readCounter || r.readCounter || null,
+          sweat: st.sweat != null ? st.sweat : 0,
+          sweatSlip: st.event === 'sweat_slip',
+          sweatSlipStrap: !!st.sweatSlipStrap,
           tension: st.tension, foulBy: st.foulBy != null ? st.foulBy : -1,
           pinWinner: (st.event === 'pin' || st.event === 'safety_concede' || (st.event === 'foul_loss' && st.autoPin)) ? r.winner : -1,
           maneuver: st.maneuver || null,
@@ -464,7 +474,7 @@
         if (st.event === 'false_start') {
           pushRefSequence(r, true);
         }
-        if (st.event === 'review_restart') {
+        if (st.event === 'review_restart' || st.event === 'sweat_slip') {
           pushRefSequence(r, true);
         }
       });
@@ -593,7 +603,9 @@
       bestOf: opts.bestOf || 3,
       runningFoul: opts.runningFoul != null ? !!opts.runningFoul : !!($('#chk-running-foul') && $('#chk-running-foul').checked),
       stateA: profA.career,
-      stateB: profB.career
+      stateB: profB.career,
+      nightWearA: opts.nightWearA || null,
+      nightWearB: opts.nightWearB || null
     });
 
     const flatSteps = buildFlatSteps(res);
@@ -654,6 +666,8 @@
     $('#sb-badges').innerHTML = [
       setupInfo && setupInfo.winner >= 0 ? `<span class="badge setup-badge ${setupInfo.winner === 0 ? 'danger' : 'blue'}">✊ SETUP GANADO: ${esc(setupInfo.winnerName)} (+altura)</span>` : '',
       cur.strapped ? '<span class="badge gold">🪢 Correa oficial</span>' : '',
+      cur.sweat != null && cur.sweat >= 20 ? `<span class="badge ${cur.sweat >= 65 ? 'warn' : ''}">💧 Sudor ${Math.round(cur.sweat)}%</span>` : '',
+      cur.readCounter ? '<span class="badge blue">👁️ TÉCNICA LEÍDA</span>' : '',
       cur.bleedingBy >= 0 ? `<span class="badge warn">🩸 Bleeding: ${esc(cur.bleedingBy === 0 ? profA.name : profB.name)}</span>` : '',
       h2h ? `<span class="badge warn">🔥 Revancha (${h2h.winsA}-${h2h.winsB})</span>` : ''
     ].join('');
@@ -753,16 +767,21 @@
         <div class="hc-head riser-head"><span class="hc-a ${rs <= -20 ? 'riser-win' : ''}">${rLabA}</span><b>📐 RISER · NUDILLOS (${rs > 0 ? '+' : ''}${Math.round(rs)})</b><span class="hc-b ${rs >= 20 ? 'riser-win' : ''}">${rLabB}</span></div>
         <div class="hc-track riser-track"><div class="hc-fill-a" style="width:${rShare}%"></div><div class="hc-mark mid"></div></div>`;
     }
-    const musHud = (m, pump, fresh, fing, tStrain) => {
+    const musHud = (m, pump, fresh, fing, tStrain, bPos, stanceKey) => {
       const mm = m || { grip: 100, wrist: 100, bicep: 100 };
       const fg = fing != null ? fing : 100;
       const ts = tStrain != null ? tStrain : 0;
+      const bp = bPos != null ? Math.round(bPos) : 78;
+      const stObj = (SIM.STANCES && stanceKey && SIM.STANCES[stanceKey]) ? SIM.STANCES[stanceKey] : null;
       const row = (lbl, v, cls) => `<div class="mus-row"><span>${lbl}</span><div class="mus-track"><div class="mus-fill ${cls || (v < 32 ? 'low' : '')}" style="width:${v}%"></div></div><b>${v}%</b></div>`;
       const fRow = row('✋ Dedos', fg, (!cur.strapped && fg < 35) ? 'low' : (cur.strapped ? 'strap-muted' : ''));
       const tRow = row('⚡ Tendón', ts, ts >= 55 ? 'tendon-high' : 'tendon');
+      const pRow = row('🦵 Posición', bp, bp < 40 ? 'pos-low' : 'pos');
+      const stHtml = stObj ? `<div class="stance-tag">${stObj.icon} ${esc(stObj.label)}</div>` : '';
+      const pWarn = bp < 40 ? '<div class="pos-warn">🦵 Posición perdida (-fuerza / +riesgo hombro-pectoral)</div>' : '';
       const freshHtml = (res.summary.isSupermatch && fresh != null) ? `<div class="fresh-tag ${fresh < 65 ? 'low' : ''}">🔋 Frescura Supermatch: ${fresh}%</div>` : '';
       const tWarn = ts >= 55 ? '<div class="tendon-warn">⚡ Sobrecarga tendón (-Side Pressure)</div>' : '';
-      return row('Agarre', mm.grip) + row('Muñeca', mm.wrist) + row('Bíceps', mm.bicep) + fRow + tRow + freshHtml + tWarn + (pump ? '<div class="pump-tag">🔥 Forearm Pump</div>' : '');
+      return row('Agarre', mm.grip) + row('Muñeca', mm.wrist) + row('Bíceps', mm.bicep) + fRow + tRow + pRow + stHtml + pWarn + freshHtml + tWarn + (pump ? '<div class="pump-tag">🔥 Forearm Pump</div>' : '');
     };
     let mSrc = cur;
     if (!cur.muscles) {
@@ -776,8 +795,10 @@
       const mm = mSrc.muscles || (prevRd && prevRd.musclesAfter ? prevRd.musclesAfter.map((m, idx) => ({ grip: Math.min(m.grip, fr[idx]), wrist: Math.min(m.wrist, fr[idx]), bicep: Math.min(m.bicep, fr[idx]) })) : null);
       const fgArr = cur.fingers || (prevRd && prevRd.fingersAfter) || [100, 100];
       const tsArr = cur.tendonStrain || (prevRd && prevRd.tendonStrainAfter) || [0, 0];
-      mA.innerHTML = musHud(mm ? mm[0] : null, mSrc.pump && mSrc.pump[0], fr[0], fgArr[0], tsArr[0]);
-      mB.innerHTML = musHud(mm ? mm[1] : null, mSrc.pump && mSrc.pump[1], fr[1], fgArr[1], tsArr[1]);
+      const bpArr = mSrc.bodyPos || cur.bodyPos || [78, 78];
+      const stArr = cur.stances || (curRoundObj && curRoundObj.stances) || ['leg_hook', 'leg_hook'];
+      mA.innerHTML = musHud(mm ? mm[0] : null, mSrc.pump && mSrc.pump[0], fr[0], fgArr[0], tsArr[0], bpArr[0], stArr[0]);
+      mB.innerHTML = musHud(mm ? mm[1] : null, mSrc.pump && mSrc.pump[1], fr[1], fgArr[1], tsArr[1], bpArr[1], stArr[1]);
     }
     const rvBar = $('#ref-review-banner');
     if (rvBar) {
@@ -786,6 +807,8 @@
       else if (cur.kind === 'running_foul') { rvBar.className = 'ref-review-banner running'; rvBar.textContent = `⚡ RUNNING FOUL (sigue el pulso) · Faltas ${esc(cur.foulBy === 0 ? profA.name : profB.name)}: ${cur.fouls ? cur.fouls[cur.foulBy] : 1}/2`; }
       else if (cur.kind === 'foul_loss' && cur.autoPin) { rvBar.className = 'ref-review-banner autopin'; rvBar.textContent = `⚠️ FALTA EN POSICIÓN PERDEDORA → PIN AUTOMÁTICO · Ronda para ${esc(cur.pinWinner === 0 ? profA.name : profB.name)}`; }
       else if (cur.kind === 'sticky_point' || cur.stickyPoint >= 0) { const sn = (cur.stickyPoint === 0 ? profA.name : profB.name); rvBar.className = 'ref-review-banner sticky'; rvBar.textContent = `🧱 STICKY POINT · ${esc(sn)} frena el estallido inicial a centímetros del pad`; }
+      else if (cur.sweatSlip) { rvBar.className = 'ref-review-banner sweat'; rvBar.textContent = cur.sweatSlipStrap ? '💧 RESBALÓN POR SUDOR → CORREA OBLIGATORIA · El árbitro ata las muñecas' : '💧 RESBALÓN INVOLUNTARIO POR SUDOR · Tiza y reinicio arbitral'; }
+      else if (cur.readCounter) { const readerName = cur.readCounter.reader === 0 ? profA.name : profB.name; rvBar.className = 'ref-review-banner read'; rvBar.textContent = `👁️ TÉCNICA LEÍDA · ${esc(readerName)} anticipa ${esc(cur.readCounter.targetStyle)} (contra activa)`; }
       else rvBar.className = 'ref-review-banner hidden';
     }
 
@@ -806,6 +829,8 @@
       shoulderCommit: cur.shoulderCommit != null ? cur.shoulderCommit : -1,
       armBreakRisk: cur.armBreakRisk || [0, 0],
       dangerBy: cur.dangerBy != null ? cur.dangerBy : -1,
+      bodyPos: cur.bodyPos || [78, 78],
+      stances: cur.stances || (curRoundObj && curRoundObj.stances) || ['leg_hook', 'leg_hook'],
       replaySpeed: rp ? rp.label : null
     });
 
@@ -939,7 +964,7 @@
         </div>
         <div class="muted">Duración total en mesa: <b>${s.durationSec} s</b> · Correas atadas: <b>${s.strapCount}</b> · Faltas totales: <b>${s.totalFouls}</b> · Salidas en falso: <b>${s.falseStartCount || 0}</b></div>
         ${(s.maneuvers && s.maneuvers.length) ? `<div class="man-pills" style="margin-top:8px">${s.maneuvers.map((m) => `<span class="badge gold">${m.icon} ${esc(m.label)} · ${esc(m.byName)} (R${m.round})</span>`).join('')}</div>` : ''}
-        <div class="man-pills" id="summary-waf-detail" style="margin-top:8px">${[0, 1].map((i) => { const ft = s.medical[i].foulTypes || {}; const parts = Object.keys(ft).filter((k) => ft[k] > 0).map((k) => `${SIM.FOUL_TYPES[k].label} ×${ft[k]}`); const me = s.medical[i].musclesEnd; const fgE = s.medical[i].fingersEnd; const tsE = s.medical[i].tendonStrainEnd; return `<span class="badge ${i === 0 ? 'danger' : 'blue'}">${esc(res.fighters[i].name)} · Faltas WAF: ${parts.length ? esc(parts.join(', ')) : 'ninguna'}${me ? ` · Agarre ${me.grip}% / Muñeca ${me.wrist}% / Bíceps ${me.bicep}%` : ''}${fgE != null ? ` · ✋ Dedos ${fgE}%` : ''}${tsE != null ? ` · ⚡ Tendón ${tsE}%` : ''}${s.medical[i].forearmPump ? ' · 🔥 Forearm Pump' : ''}</span>`; }).join('')}<span class="badge">⚡ Running Foul: ${s.runningFoul ? `ON (${s.runningFoulCount || 0})` : 'OFF'}</span>${s.stickyPointCount ? `<span class="badge gold">🧱 Sticky Points: ${s.stickyPointCount}</span>` : ''}${s.losingFoulAutoPins ? `<span class="badge danger">⚠️ Pin automático por falta: ${s.losingFoulAutoPins}</span>` : ''}${res.rounds.filter((rd) => (rd.attempts || []).some((a) => a.review)).map((rd) => `<span class="badge warn">📺 R${rd.round}: ${(rd.attempts || []).filter((a) => a.review).map((a) => esc(a.review.text)).join(' → ')}</span>`).join('')}</div>
+        <div class="man-pills" id="summary-waf-detail" style="margin-top:8px">${[0, 1].map((i) => { const ft = s.medical[i].foulTypes || {}; const parts = Object.keys(ft).filter((k) => ft[k] > 0).map((k) => `${SIM.FOUL_TYPES[k].label} ×${ft[k]}`); const me = s.medical[i].musclesEnd; const fgE = s.medical[i].fingersEnd; const tsE = s.medical[i].tendonStrainEnd; return `<span class="badge ${i === 0 ? 'danger' : 'blue'}">${esc(res.fighters[i].name)} · Faltas WAF: ${parts.length ? esc(parts.join(', ')) : 'ninguna'}${me ? ` · Agarre ${me.grip}% / Muñeca ${me.wrist}% / Bíceps ${me.bicep}%` : ''}${fgE != null ? ` · ✋ Dedos ${fgE}%` : ''}${tsE != null ? ` · ⚡ Tendón ${tsE}%` : ''}${s.medical[i].forearmPump ? ' · 🔥 Forearm Pump' : ''}</span>`; }).join('')}<span class="badge">⚡ Running Foul: ${s.runningFoul ? `ON (${s.runningFoulCount || 0})` : 'OFF'}</span>${s.stickyPointCount ? `<span class="badge gold">🧱 Sticky Points: ${s.stickyPointCount}</span>` : ''}${s.losingFoulAutoPins ? `<span class="badge danger">⚠️ Pin automático por falta: ${s.losingFoulAutoPins}</span>` : ''}${res.rounds.filter((rd) => (rd.attempts || []).some((a) => a.review)).map((rd) => `<span class="badge warn">📺 R${rd.round}: ${(rd.attempts || []).filter((a) => a.review).map((a) => esc(a.review.text)).join(' → ')}</span>`).join('')}${s.posLostEvents ? `<span class="badge warn">🦵 Pérdidas de posición: ${s.posLostEvents}</span>` : ''}${s.readCounterCount ? `<span class="badge blue">👁️ Lecturas tácticas: ${s.readCounterCount} (cambios IA: ${s.readAdaptSwitches || 0})</span>` : ''}${s.sweatSlipCount ? `<span class="badge">💧 Resbalones por sudor: ${s.sweatSlipCount}</span>` : ''}</div>
       </div>
       <div class="med-grid">${cards}</div>
       <div class="card">
@@ -1021,10 +1046,16 @@
       const cls = id === 'BYE' ? 'bye' : (m.done && m.winner === id ? 'winner' : m.done && m.loser === id ? 'loser' : '');
       const seed = (id && id !== 'BYE' && t.order === 'elo' && t.seeds[id]) ? `#${t.seeds[id]} ` : '';
       const score = (m.done && !m.bye && m.scores) ? `<b>${m.scores[idx]}</b>` : '';
+      const wear = (id && id !== 'BYE' && TRN.getNightWear) ? TRN.getNightWear(t, id, m.arm || t.arm) : null;
+      const wearHtml = (wear && wear.matches > 0)
+        ? (wear.retired
+          ? '<span class="wear-pill crit" title="Retirado por chequeo médico de torneo">🩺 Baja</span>'
+          : `<span class="wear-pill ${wear.tendon >= 65 ? 'crit' : ''}" title="Desgaste nocturno acumulado: Fatiga ${wear.fatigue}% · Tendón ${wear.tendon}%">⚡T${wear.tendon}% F${wear.fatigue}%</span>`)
+        : '';
       const nameHtml = (id && id !== 'BYE')
-        ? `<button type="button" class="link-fighter" data-profile-name="${esc(name)}">${seed}${esc(name)}</button>`
+        ? `<button type="button" class="link-fighter" data-profile-name="${esc(name)}">${seed}${esc(name)}</button>${wearHtml}`
         : esc(name);
-      return `<div class="m-slot ${cls}"><span>${nameHtml}</span>${score}</div>`;
+      return `<div class="m-slot ${cls}"><span>${nameHtml}</span>${m.walkover && m.winner === id ? '<span class="wo-badge">WO</span>' : score}</div>`;
     };
 
     return `<div class="m-card ${playable ? 'playable' : ''} ${m.done ? 'done' : ''} ${hl ? 'hl-path' : ''}" data-match-id="${esc(m.id)}">
@@ -1075,8 +1106,8 @@
       });
     }
 
-    const fmtLabel = t.format === 'league' ? '🏅 Liga (todos contra todos + Playoffs Top 4)' : t.format === 'double' ? '🏆 Doble eliminación oficial (WAF)' : '⚡ Eliminación directa';
-    const armLabel = t.arm === 'I' ? '💪 Brazo izquierdo' : '💪 Brazo derecho';
+    const fmtLabel = t.format === 'two_arm' ? '🏆 Campeonato a dos brazos (Absoluto: Derecho + Izquierdo)' : t.format === 'league' ? '🏅 Liga (todos contra todos + Playoffs Top 4)' : t.format === 'double' ? '🏆 Doble eliminación oficial (WAF)' : '⚡ Eliminación directa';
+    const armLabel = t.arm === 'A' ? '💪 Derecho + Izquierdo' : t.arm === 'I' ? '💪 Brazo izquierdo' : '💪 Brazo derecho';
     const playable = TRN.playableMatches(t);
 
     // Podio + Desafío 🔒 Alba + Crónica si terminó
@@ -1091,7 +1122,7 @@
       postHtml += `<div class="podium-banner">
         <div>
           <div class="chronicle-kicker">🏆 TORNEO COMPLETADO · ${esc(t.edition)}</div>
-          <h2 style="font-size:22px; margin-top:4px">🥇 Campeón: ${esc(champName)}</h2>
+          <h2 style="font-size:22px; margin-top:4px">🥇 ${t.format === 'two_arm' ? 'Campeón Absoluto' : 'Campeón'}: ${esc(champName)}</h2>${t.format === 'two_arm' ? `<div style="margin-top:6px; display:flex; gap:8px; flex-wrap:wrap"><span class="badge ok">💪 Brazo Derecho: ${esc(t.names[t.champD] || '—')}</span><span class="badge blue">💪 Brazo Izquierdo: ${esc(t.names[t.champI] || '—')}</span></div>` : ''}
         </div>
         <div class="podium-medals">
           <div class="medal-box"><span>🥇 Oro</span><b>${esc(champName)}</b></div>
@@ -1116,11 +1147,52 @@
     }
 
     // Filtrado de rondas si está activo "Solo fase final"
-    const wRounds = t.winners.map((r, idx) => ({ r, idx })).filter(({ idx }) => !state.finalPhaseOnly || idx >= Math.max(0, t.winners.length - 3));
+    const wRounds = (t.winners || []).map((r, idx) => ({ r, idx })).filter(({ idx }) => !state.finalPhaseOnly || idx >= Math.max(0, (t.winners || []).length - 3));
     const lRounds = (t.losers || []).map((r, idx) => ({ r, idx })).filter(({ idx }) => !state.finalPhaseOnly || idx >= Math.max(0, t.losers.length - 2));
 
     let bracketsHtml = '';
-    if (t.format === 'league') {
+    if (t.format === 'two_arm') {
+      const absRows = TRN.computeAbsoluteStandings ? TRN.computeAbsoluteStandings(t) : (t.absoluteStandings || []);
+      bracketsHtml += `<div class="bracket-section">
+        <div class="bracket-section-title win">
+          <span>🏆 Clasificación Absoluta (Suma Brazo Derecho + Brazo Izquierdo)</span>
+          <span>${t.champD ? '💪 Der: ' + esc(t.names[t.champD]) : 'Derecho en juego'} · ${t.champI ? '💪 Izq: ' + esc(t.names[t.champI]) : 'Izquierdo en juego'}</span>
+        </div>
+        <div class="league-table-wrap">
+          <table class="league-table">
+            <thead><tr><th>Pos</th><th>Competidor</th><th>Pts Derecho</th><th>Pts Izquierdo</th><th>Total Absoluto</th><th>Títulos</th></tr></thead>
+            <tbody>
+              ${absRows.map((row, idx) => {
+                const hlRow = hlIds && hlIds.has(row.id);
+                return `<tr class="${idx === 0 ? 'league-top4' : ''} ${hlRow ? 'hl-path' : ''}">
+                  <td><b>${idx + 1}º</b></td>
+                  <td><button type="button" class="link-fighter" data-profile-name="${esc(row.name)}">${esc(row.name)}</button></td>
+                  <td>${row.ptsD}</td><td>${row.ptsI}</td>
+                  <td><b style="color:#fde047">${row.total}</b></td>
+                  <td>${row.champD ? '<span class="badge ok">🥇 Der</span> ' : ''}${row.champI ? '<span class="badge blue">🥇 Izq</span>' : ''}${!row.champD && !row.champI ? '—' : ''}</td>
+                </tr>`;
+              }).join('')}
+            </tbody>
+          </table>
+        </div>
+      </div>`;
+
+      const renderSubArm = (sub, title) => {
+        const ms = TRN.allMatches(sub);
+        const byLabel = {};
+        ms.forEach((m) => { const k = m.label || 'Ronda'; if (!byLabel[k]) byLabel[k] = []; byLabel[k].push(m); });
+        return `<div class="two-arm-col">
+          <h4><span>${title}</span><span class="badge ${sub.done ? 'ok' : ''}">${sub.done ? '🥇 ' + esc(sub.names[sub.champion] || '—') : 'En juego'}</span></h4>
+          <div class="bracket-scroll"><div class="bracket-rounds">
+            ${Object.entries(byLabel).map(([lbl, list]) => `<div class="bracket-col">
+              <div class="bracket-col-head">${esc(lbl)}</div>
+              ${list.map((m) => renderMatchCard(t, m, hlIds)).join('')}
+            </div>`).join('')}
+          </div></div>
+        </div>`;
+      };
+      bracketsHtml += `<div class="two-arm-grid">${renderSubArm(t.subD, '💪 Cuadro Brazo Derecho')}${renderSubArm(t.subI, '💪 Cuadro Brazo Izquierdo')}</div>`;
+    } else if (t.format === 'league') {
       const standings = TRN.computeLeagueStandings(t);
       const regPending = (t.leagueRounds || []).some((r) => r.some((m) => !m.done));
       bracketsHtml += `<div class="bracket-section">
@@ -1289,10 +1361,31 @@
     if (!t) return;
     const m = TRN.findMatch(t, matchId);
     if (!m || m.done) return;
+    const matchArm = m.arm || (t.arm === 'A' ? 'D' : t.arm) || 'D';
+    const medChk = TRN.checkPreMatchMedical ? TRN.checkPreMatchMedical(t, m.id) : null;
+    if (medChk && medChk.walkover) {
+      TRN.recordResult(t, m.id, medChk.winnerSlotIdx, [0, 0], 'Walkover (retiro médico)', { walkover: true, retiredId: medChk.retiredId, reason: medChk.reason });
+      if (t.done && !t.recordedInHof) {
+        t.recordedInHof = true;
+        HOF.recordTournament(state.hof, t);
+        const champP = getProfileById(t.champion);
+        const runnerName = t.runnerUp ? (t.names[t.runnerUp] || '') : '';
+        if (champP) {
+          champP.career.titles = (champP.career.titles || 0) + 1;
+          await saveProfile(champP);
+          state.reigningBelt = HOF.updateBelt(state.reigningBelt, champP.name, runnerName, t.arm === 'A' ? 'D' : t.arm, t.edition);
+        }
+        state.nextEdition = Math.max(state.nextEdition, (state.hof.history.length || 0) + 1);
+      }
+      await saveMetaAll();
+      return;
+    }
     const profA = getProfileById(m.slots[0]), profB = getProfileById(m.slots[1]);
     if (!profA || !profB) return;
     const res = SIM.simulateMatch(profA, profB, {
-      arm: t.arm, bestOf: m.bestOf, runningFoul: !!t.runningFoul, stateA: profA.career, stateB: profB.career
+      arm: matchArm, bestOf: m.bestOf, runningFoul: !!t.runningFoul, stateA: profA.career, stateB: profB.career,
+      nightWearA: TRN.getNightWear ? TRN.getNightWear(t, profA.id, matchArm) : null,
+      nightWearB: TRN.getNightWear ? TRN.getNightWear(t, profB.id, matchArm) : null
     });
     await commitMatchOutcome(res, profA, profB, { tourneyMatchId: m.id, context: `${t.edition} · ${m.label}` });
   }
@@ -1329,15 +1422,23 @@
       return;
     }
     const m = ready[0];
+    const matchArm = m.arm || (state.tourney.arm === 'A' ? 'D' : state.tourney.arm) || 'D';
+    const medChk = TRN.checkPreMatchMedical ? TRN.checkPreMatchMedical(state.tourney, m.id) : null;
+    if (medChk && medChk.walkover) {
+      quickSimMatch(m.id).then(() => runNextBroadcastMatch());
+      return;
+    }
     const profA = getProfileById(m.slots[0]), profB = getProfileById(m.slots[1]);
     if (!profA || !profB) { state.broadcast.active = false; setView('tourney'); return; }
     $('#broadcast-label').textContent = `📺 RETRANSMISIÓN EN DIRECTO · ${state.tourney.edition} · ${m.label}`;
     launchMatch(profA, profB, {
       runningFoul: !!state.tourney.runningFoul,
-      arm: state.tourney.arm,
+      arm: matchArm,
       bestOf: m.bestOf,
       tourneyMatchId: m.id,
       context: `${state.tourney.edition} · ${m.label}`,
+      nightWearA: TRN.getNightWear ? TRN.getNightWear(state.tourney, profA.id, matchArm) : null,
+      nightWearB: TRN.getNightWear ? TRN.getNightWear(state.tourney, profB.id, matchArm) : null,
       autoPlay: true
     });
   }
@@ -1401,12 +1502,12 @@
           <tbody>
             ${hist.map((h) => `<tr>
               <td><b>${esc(h.edition)}</b></td>
-              <td>${h.format === 'double' ? 'Doble eliminación (WAF)' : 'Eliminación directa'} (${h.participants})</td>
-              <td>${h.arm === 'I' ? 'Izquierdo' : 'Derecho'}</td>
+              <td>${h.format === 'two_arm' ? 'Absoluto (2 brazos)' : h.format === 'league' ? 'Liga + Playoffs' : h.format === 'double' ? 'Doble eliminación (WAF)' : 'Eliminación directa'} (${h.participants})</td>
+              <td>${h.arm === 'A' ? 'Derecho + Izq.' : h.arm === 'I' ? 'Izquierdo' : 'Derecho'}</td>
               <td><button type="button" class="link-fighter" data-profile-name="${esc(h.champion)}">${esc(h.champion)}</button></td>
               <td>${h.runnerUp ? `<button type="button" class="link-fighter" data-profile-name="${esc(h.runnerUp)}">${esc(h.runnerUp)}</button>` : '—'}</td>
               <td>${h.third ? `<button type="button" class="link-fighter" data-profile-name="${esc(h.third)}">${esc(h.third)}</button>` : '—'}</td>
-              <td>${h.hadReset ? '<span class="badge warn">🔥 Bracket Reset</span>' : '—'}</td>
+              <td>${h.hadReset ? '<span class="badge warn">🔥 Bracket Reset</span> ' : ''}${h.format === 'two_arm' ? `<span class="badge ok">Der: ${esc(h.champD || '—')}</span> <span class="badge blue">Izq: ${esc(h.champI || '—')}</span>` : (!h.hadReset ? '—' : '')}</td>
             </tr>`).join('')}
           </tbody>
         </table>`;
@@ -1761,7 +1862,7 @@
       const divId = $('#t-division') ? $('#t-division').value : 'all';
       const nonProt = state.profiles.filter((p) => !p.protected && SIM.matchesDivision(p.weight, divId));
       const allDiv = state.profiles.filter((p) => SIM.matchesDivision(p.weight, divId));
-      const minNeed = $('#t-format').value === 'league' ? 4 : 2;
+      const minNeed = $('#t-format').value === 'league' ? 4 : ($('#t-format').value === 'two_arm' ? 3 : 2);
       const usePool = nonProt.length >= minNeed ? nonProt : allDiv;
       createTournamentFromProfiles(usePool, {
         format: $('#t-format').value,
@@ -1781,7 +1882,9 @@
         if (!pA || !pB) return;
         launchMatch(pA, pB, {
           runningFoul: !!state.tourney.runningFoul,
-          arm: state.tourney.arm,
+          arm: m.arm || (state.tourney.arm === 'A' ? 'D' : state.tourney.arm),
+          nightWearA: TRN.getNightWear ? TRN.getNightWear(state.tourney, pA.id, m.arm || state.tourney.arm) : null,
+          nightWearB: TRN.getNightWear ? TRN.getNightWear(state.tourney, pB.id, m.arm || state.tourney.arm) : null,
           bestOf: m.bestOf,
           tourneyMatchId: m.id,
           context: `${state.tourney.edition} · ${m.label}`,
@@ -1825,7 +1928,7 @@
         const alba = getAlbaProfile();
         if (!champ || !alba) return;
         launchMatch(champ, alba, {
-          arm: state.tourney.arm,
+          arm: state.tourney.arm === 'A' ? 'D' : state.tourney.arm,
           bestOf: 5,
           isAlbaChallenge: true,
           context: `Desafío por el título vs 🔒 ${alba.name}`,

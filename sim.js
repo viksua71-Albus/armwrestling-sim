@@ -26,6 +26,11 @@
     { id: '110+', label: '+110 kg (WAF)', min: 110.0001, max: Infinity }
   ];
 
+  const STANCES = {
+    leg_hook: { id: 'leg_hook', label: 'Pierna enganchada', icon: '🦵', bonusStyle: 'toproll' },
+    hip_turn: { id: 'hip_turn', label: 'Cadera girada', icon: '🔄', bonusStyle: 'hook' },
+    shoulder_behind: { id: 'shoulder_behind', label: 'Hombro tras la mano', icon: '🛡️', bonusStyle: 'press' }
+  };
   const STYLES = {
     toproll: { id: 'toproll', label: 'Toproll', icon: '🌀', short: 'Palanca y pronación' },
     hook: { id: 'hook', label: 'Hook', icon: '🪝', short: 'Agarre interior y bíceps' },
@@ -187,7 +192,7 @@
     restart: '🔄 Revisión arbitral: acción dudosa — se repite el agarre'
   };
 
-  function chooseStyle(f, opp, stamina, rng, pump) {
+  function chooseStyle(f, opp, stamina, rng, pump, readStyle) {
     const scores = {
       toproll: f.styleAffinity.toproll + (f.leverCm > opp.leverCm ? 6 : -2) + (rng() - 0.5) * 14,
       hook: f.styleAffinity.hook + (f.bicepCm > opp.bicepCm ? 5 : -2) + (stamina < 0.65 ? -4 : 3) + (rng() - 0.5) * 14,
@@ -199,6 +204,11 @@
       if (pump.lastStyle === 'toproll' && best === 'toproll') best = scores.hook >= scores.press ? 'hook' : 'press';
       else if (pump.lastStyle === 'hook' && best === 'hook') best = scores.toproll >= scores.press ? 'toproll' : 'press';
       else if (best === pump.lastStyle) best = best === 'press' ? 'hook' : 'press';
+    }
+    // v2.0: Si el rival leyó nuestra técnica repetida, la IA tiende a cambiar de estilo (~78%)
+    if (readStyle && best === readStyle && rng() < 0.78) {
+      const alts = Object.keys(scores).filter((k) => k !== readStyle).sort((a, b) => scores[b] - scores[a]);
+      if (alts.length) best = alts[0];
     }
     return best;
   }
@@ -250,15 +260,38 @@
     const freshness = [Math.round(stamina[0] * 100), Math.round(stamina[1] * 100)];
     const residualFatigue = [0, 0]; // 0..0.60 acumulado en Supermatch
     // v1.9: Contención de dedos, Riser, Sticky Point, Pin automático por falta en posición perdedora, Sobrecarga de tendón
+    // v2.0: Desgaste de la noche del torneo (nightWearA/B) arrastra fatiga, tendón y desgaste de dedos/muñeca
+    const nw = [opts.nightWearA || null, opts.nightWearB || null];
+    for (let i = 0; i < 2; i++) {
+      if (nw[i]) {
+        const fPen = clamp((nw[i].fatigue || 0) / 100, 0, 0.52);
+        const gPen = clamp((nw[i].gripLoss || 0) / 100, 0, 0.45);
+        const wPen = clamp((nw[i].wristLoss || 0) / 100, 0, 0.45);
+        mus[i].grip = clamp(mus[i].grip - fPen * 0.45 - gPen * 0.65, 0.18, 1.0);
+        mus[i].wrist = clamp(mus[i].wrist - fPen * 0.45 - wPen * 0.65, 0.18, 1.0);
+        mus[i].bicep = clamp(mus[i].bicep - fPen * 0.55, 0.18, 1.0);
+        stamina[i] = (mus[i].grip + mus[i].wrist + mus[i].bicep) / 3;
+        freshness[i] = Math.round(stamina[i] * 100);
+      }
+    }
     const tendonStrain = [
-      clamp(Math.round(((opts.stateA && opts.stateA.damage) || 0) * 0.45), 0, 50),
-      clamp(Math.round(((opts.stateB && opts.stateB.damage) || 0) * 0.45), 0, 50)
+      clamp(Math.round(((opts.stateA && opts.stateA.damage) || 0) * 0.45 + ((nw[0] && nw[0].tendon) || 0) * 0.78), 0, 88),
+      clamp(Math.round(((opts.stateB && opts.stateB.damage) || 0) * 0.45 + ((nw[1] && nw[1].tendon) || 0) * 0.78), 0, 88)
     ];
     let fingerOpenEvents = 0;
     const riserWins = [0, 0];
     let stickyPointCount = 0;
     let stickyComebacks = 0;
     let losingFoulAutoPins = 0;
+    // v2.0: Posición de cuerpo/pierna, lectura del rival en Supermatch, sudor/resbalón involuntario
+    const pecStrain = [0, 0];
+    let posLostEvents = 0;
+    const styleHistory = [[], []];
+    const readAgainst = [null, null]; // estilo que fue leído en la ronda anterior
+    let readCounterCount = 0;
+    let readAdaptSwitches = 0;
+    let sweatSlipCount = 0;
+    const handDiffCm = round1(Math.abs((fighters[0].handCm || 20) - (fighters[1].handCm || 20)));
     // Estrategia de Bleeding en Supermatch: luchador con mayor resistencia/experiencia busca desgastar al explosivo en R1-R2
     let bleedingSpecialist = -1;
     if (isSupermatch) {
@@ -294,9 +327,46 @@
     while (scores[0] < pinsToWin && scores[1] < pinsToWin && roundNum < bestOf + 4) {
       roundNum++;
       const styles = [
-        chooseStyle(fighters[0], fighters[1], avgStam(0), rng, { pump: pumpCarry[0], lastStyle: lastStyle[0] }),
-        chooseStyle(fighters[1], fighters[0], avgStam(1), rng, { pump: pumpCarry[1], lastStyle: lastStyle[1] })
+        chooseStyle(fighters[0], fighters[1], avgStam(0), rng, { pump: pumpCarry[0], lastStyle: lastStyle[0] }, readAgainst[0]),
+        chooseStyle(fighters[1], fighters[0], avgStam(1), rng, { pump: pumpCarry[1], lastStyle: lastStyle[1] }, readAgainst[1])
       ];
+      for (let i = 0; i < 2; i++) {
+        if (readAgainst[i] && styles[i] !== readAgainst[i]) readAdaptSwitches++;
+      }
+      // v2.0: Lectura y contra del rival si repite técnica ronda tras ronda en Supermatch / Bo3+
+      let readCounter = null;
+      for (let i = 0; i < 2; i++) {
+        const hist = styleHistory[i];
+        const repeated = hist.length >= 1 && hist[hist.length - 1] === styles[i] && (hist.length >= 2 || isSupermatch || bestOf >= 3);
+        if (repeated && !readCounter) {
+          const opp = 1 - i;
+          const readProb = opts.forceReadCounter ? 1.0 : clamp(0.45 + fighters[opp].exp * 0.045, 0.45, 0.88);
+          if (rng() < readProb) {
+            readCounter = {
+              by: opp, target: i, style: styles[i],
+              label: '👁️ TÉCNICA LEÍDA: ' + fighters[opp].name + ' contrarresta ' + STYLES[styles[i]].label + ' repetido'
+            };
+            readAgainst[i] = styles[i];
+            readCounterCount++;
+            events.push({ type: 'read_counter', round: roundNum, by: opp, target: i, style: styles[i], text: 'Ronda ' + roundNum + ': ' + readCounter.label });
+          } else {
+            readAgainst[i] = null;
+          }
+        } else {
+          readAgainst[i] = null;
+        }
+        hist.push(styles[i]);
+      }
+      // v2.0: Elección automática de apoyo de cuerpo y pierna
+      const stances = [0, 1].map((i) => styles[i] === 'toproll' ? 'leg_hook' : styles[i] === 'hook' ? 'hip_turn' : 'shoulder_behind');
+      const bodyPos = [
+        clamp(Math.round(84 + fighters[0].exp * 1.1 + (rng() - 0.5) * 8), 68, 98),
+        clamp(Math.round(84 + fighters[1].exp * 1.1 + (rng() - 0.5) * 8), 68, 98)
+      ];
+      let posLostWarned = [false, false];
+      let sweat = clamp(Math.round((roundNum - 1) * 11 + rng() * 10), 4, 48);
+      let chalk = 100;
+      let roundSweatSlips = 0;
       for (let i = 0; i < 2; i++) {
         if (pumpCarry[i] && lastStyle[i] && styles[i] !== lastStyle[i]) {
           styleSwitches.push({ round: roundNum, by: i, byName: fighters[i].name, from: lastStyle[i], to: styles[i] });
@@ -373,7 +443,11 @@
         fingers: [Math.round(fingers[0]), Math.round(fingers[1])],
         riser: Math.round(riser),
         tendonStrain: [Math.round(tendonStrain[0]), Math.round(tendonStrain[1])],
-        stickyPoint: -1
+        stickyPoint: -1,
+        stances: stances.slice(),
+        bodyPos: [Math.round(bodyPos[0]), Math.round(bodyPos[1])],
+        readCounter,
+        sweat: Math.round(sweat)
       }, o);
 
       events.push({
@@ -486,8 +560,13 @@
         const strapBoost1 = strapped ? (tacticalSlipper === 1 ? 1.15 : 1.08) : 1.0;
         const bleedDrag0 = (bleedingBy === 0 && tick <= 5) ? 0.94 : 1.0;
         const bleedDrag1 = (bleedingBy === 1 && tick <= 5) ? 0.94 : 1.0;
-        const eff0 = powerBase[0] * (0.48 + 0.52 * stamina[0]) * (0.86 + rng() * 0.28) * strapBoost0 * setupBoost0 * riserBoost0 * fingerPen0 * tendonPen0 * bleedDrag0;
-        const eff1 = powerBase[1] * (0.48 + 0.52 * stamina[1]) * (0.86 + rng() * 0.28) * strapBoost1 * setupBoost1 * riserBoost1 * fingerPen1 * tendonPen1 * bleedDrag1;
+        // v2.0: Posición de cuerpo/pierna (fuerza real al Hook/Toproll si >=70%, penalización y riesgo hombro/pectoral si <40%) + Lectura del rival
+        const posMult0 = bodyPos[0] >= 70 ? (1.06 + (bodyPos[0] - 70) / 750) : (bodyPos[0] < 40 ? clamp(0.82 + bodyPos[0] / 300, 0.80, 0.92) : 1.0);
+        const posMult1 = bodyPos[1] >= 70 ? (1.06 + (bodyPos[1] - 70) / 750) : (bodyPos[1] < 40 ? clamp(0.82 + bodyPos[1] / 300, 0.80, 0.92) : 1.0);
+        const readMult0 = (readCounter && readCounter.by === 0) ? 1.12 : 1.0;
+        const readMult1 = (readCounter && readCounter.by === 1) ? 1.12 : 1.0;
+        const eff0 = powerBase[0] * (0.48 + 0.52 * stamina[0]) * (0.86 + rng() * 0.28) * strapBoost0 * setupBoost0 * riserBoost0 * fingerPen0 * tendonPen0 * posMult0 * readMult0 * bleedDrag0;
+        const eff1 = powerBase[1] * (0.48 + 0.52 * stamina[1]) * (0.86 + rng() * 0.28) * strapBoost1 * setupBoost1 * riserBoost1 * fingerPen1 * tendonPen1 * posMult1 * readMult1 * bleedDrag1;
 
         const totalEff = eff0 + eff1;
         const tension = clamp((Math.min(eff0, eff1) / Math.max(1, Math.max(eff0, eff1))) * 100, 25, 100);
@@ -557,6 +636,25 @@
               events.push({ type: 'finger_open', round: roundNum, by: i, text: 'Ronda ' + roundNum + ': ✋ Contención de dedos rota para ' + fighters[i].name + ' (' + Math.round(fingers[i]) + '%): pierde palanca de Backpressure.' });
             }
           }
+          // v2.0: Evolución de posición de cuerpo/pierna + riesgo hombro/pectoral si se pierde el apoyo
+          for (let i = 0; i < 2; i++) {
+            const losingPos = (i === 0 && angle > 28) || (i === 1 && angle < -28);
+            const winningPos = (i === 0 && angle < -20) || (i === 1 && angle > 20);
+            const pDelta = losingPos ? -(12 + (Math.abs(angle) - 28) * 0.26 + (1 - stamina[i]) * 8) : (winningPos ? 5 : -2.5);
+            bodyPos[i] = clamp(bodyPos[i] + pDelta, 8, 100);
+            if (bodyPos[i] < 40) {
+              pecStrain[i] = clamp(pecStrain[i] + (7.5 + (40 - bodyPos[i]) * 0.28) * (tension / 80) * boScale, 0, 100);
+              if (!posLostWarned[i]) {
+                posLostWarned[i] = true;
+                posLostEvents++;
+                events.push({ type: 'pos_lost', round: roundNum, by: i, text: 'Ronda ' + roundNum + ': 🦵 ' + fighters[i].name + ' pierde la posición de cuerpo y pierna (' + Math.round(bodyPos[i]) + '%): brazo estirado y riesgo en hombro/pectoral.' });
+              }
+            }
+          }
+          // v2.0: Sudor acumulado reducido por tiza
+          chalk = clamp(chalk - (6 + tension * 0.08), 0, 100);
+          const chalkShield = 1 - (chalk / 100) * 0.55;
+          sweat = clamp(sweat + (7.5 + (tension / 100) * 8.5) * chalkShield, 0, 100);
         }
         let maneuverNote = null;
         let kmShoulderFoul = false;
@@ -715,6 +813,37 @@
           med[i].wristPronator = clamp(med[i].wristPronator + (s === 'toproll' ? 3.2 : 2.0) * (tension / 85) * (strapped ? 1.22 : 1.0) * tendRes, 0, 100);
           const armBreak = (losing && Math.abs(angle) > 55) || (s === 'press' && tension > 82);
           med[i].humerusRisk = clamp(med[i].humerusRisk + (armBreak ? 4.4 : 0.9) * tendRes, 0, 100);
+        }
+
+        // v2.0: Resbalón involuntario por sudor (distinto del Slip táctico y del Slip intencionado ilegal)
+        if (!strapped && tick >= 1 && Math.abs(angle) < 52 && (opts.forceSweatSlip || (sweat >= 42 && tension >= 58))) {
+          const swProb = opts.forceSweatSlip ? 1.0 : clamp((sweat - 38) * 0.0048 + handDiffCm * 0.025, 0.02, 0.24);
+          if (rng() < swProb) {
+            roundSweatSlips++;
+            sweatSlipCount++;
+            angle = 0;
+            if (roundSweatSlips >= 2 || sweat >= 82) {
+              strapped = true;
+              slipTriggered = true;
+              strapCount++;
+              steps.push(mkStep({
+                angle: 0, strapped: true, tension: round1(tension),
+                event: 'sweat_slip', sweatSlipStrap: true,
+                note: '💧🪢 ¡RESBALÓN INVOLUNTARIO POR SUDOR (' + Math.round(sweat) + '%)! Tras varios resbalones, el árbitro impone Correa oficial obligatoria (Strap Match).'
+              }));
+              events.push({ type: 'sweat_slip', round: roundNum, strapped: true, text: 'Ronda ' + roundNum + ': 💧🪢 Resbalón involuntario por sudor → Correa obligatoria.' });
+            } else {
+              chalk = 85;
+              sweat = clamp(sweat - 22, 10, 100);
+              steps.push(mkStep({
+                angle: 0, strapped: false, tension: round1(tension),
+                event: 'sweat_slip', sweatSlipStrap: false,
+                note: '💧 ¡RESBALÓN INVOLUNTARIO POR SUDOR! Manos húmedas' + (handDiffCm >= 1.2 ? ' y diferencia de tamaño de mano' : '') + ': se aplica tiza y el árbitro reinicia el agarre.'
+              }));
+              events.push({ type: 'sweat_slip', round: roundNum, strapped: false, text: 'Ronda ' + roundNum + ': 💧 Resbalón involuntario por sudor — tiza y reinicio arbitral.' });
+            }
+            continue;
+          }
         }
 
         // v1.8: Slip táctico legal a Correa (|angle| < 25°, primeros ~3 s) si un toproller/pronador pierde el setup o queda atrapado
@@ -1067,6 +1196,11 @@
         riserEnd: Math.round(riser),
         tendonStrainAfter: [Math.round(tendonStrain[0]), Math.round(tendonStrain[1])],
         stickyBy,
+        stances: stances.slice(),
+        bodyPosAfter: [Math.round(bodyPos[0]), Math.round(bodyPos[1])],
+        readCounter,
+        sweatEnd: Math.round(sweat),
+        roundSweatSlips,
         flashPin: isFlashPin,
         fouls: roundFouls.slice(),
         winner: roundWinner,
@@ -1151,11 +1285,14 @@
       const tsEnd = Math.round(tendonStrain[i]);
       if (tsEnd >= 78) injuries.push({ zone: 'Tendón braquiorradial / epitróclea', level: 'grave', text: 'Epitrocleitis aguda por sobrecarga severa de tendón (Side Pressure / King\'s Move)' });
       else if (tsEnd >= 55) injuries.push({ zone: 'Tendón braquiorradial / epitróclea', level: 'moderada', text: 'Tendinitis / sobrecarga de tendón en codo y braquiorradial' });
+      const pecEnd = Math.round(pecStrain[i]);
+      if (pecEnd >= 72) injuries.push({ zone: 'Hombro / Pectoral', level: 'grave', text: 'Rotura fibrilar de pectoral / lesión aguda de hombro por pérdida de posición' });
+      else if (pecEnd >= 45) injuries.push({ zone: 'Hombro / Pectoral', level: 'moderada', text: 'Distensión de hombro / pectoral por brazo estirado fuera de posición' });
 
       let suspensionDays = 0;
       if (matchStopReason === 'Parada médica' && i !== winner) suspensionDays = 35 + Math.round(rng() * 15);
-      else if (humerus >= 82 || bicep >= 82 || elbow >= 82 || tsEnd >= 78) suspensionDays = 18 + Math.round(Math.max(0, Math.max(overall, tsEnd) - 58) * 0.45);
-      else if (overall >= 66 || tsEnd >= 55) suspensionDays = 7 + Math.round(Math.max(0, Math.max(overall - 66, tsEnd - 55)) * 0.45);
+      else if (humerus >= 82 || bicep >= 82 || elbow >= 82 || tsEnd >= 78 || pecEnd >= 72) suspensionDays = 18 + Math.round(Math.max(0, Math.max(overall, tsEnd, pecEnd) - 58) * 0.45);
+      else if (overall >= 66 || tsEnd >= 55 || pecEnd >= 45) suspensionDays = 7 + Math.round(Math.max(0, Math.max(overall - 66, tsEnd - 55, pecEnd - 45)) * 0.45);
       else if (overall >= 56 && i !== winner) suspensionDays = 3 + Math.round((overall - 56) * 0.35);
       suspensionDays = clamp(suspensionDays, 0, 60);
 
@@ -1169,6 +1306,7 @@
         overallStress: overall, peakForceKg: round1(m.peakForceKg), fouls: m.fouls,
         staminaEnd: Math.round(avgStam(i) * 100), musclesEnd: musSnap()[i], forearmPump: pumpNow()[i],
         fingersEnd: (rounds.length && rounds[rounds.length - 1].fingersAfter) ? rounds[rounds.length - 1].fingersAfter[i] : 100, tendonStrainEnd: tsEnd,
+        pecStrainEnd: pecEnd, bodyPosEnd: (rounds.length && rounds[rounds.length - 1].bodyPosAfter) ? rounds[rounds.length - 1].bodyPosAfter[i] : 85,
         foulTypes: Object.assign({}, foulTypes[i]), injuries, suspensionDays, status
       };
     });
@@ -1210,6 +1348,11 @@
       stickyComebacks,
       losingFoulAutoPins,
       tendonStrainEnd: [Math.round(tendonStrain[0]), Math.round(tendonStrain[1])],
+      posLostEvents,
+      pecStrainEnd: [Math.round(pecStrain[0]), Math.round(pecStrain[1])],
+      readCounterCount,
+      readAdaptSwitches,
+      sweatSlipCount,
       maneuvers: maneuversUsed,
       durationSec: round1(rounds.reduce((acc, r) => acc + r.durationSec, 0)),
       medical
@@ -1271,7 +1414,7 @@
   }
 
   return {
-    LIMITS, WAF_DIVISIONS, STYLES, MANEUVERS, FOUL_TYPES,
+    LIMITS, WAF_DIVISIONS, STYLES, STANCES, MANEUVERS, FOUL_TYPES,
     weightDivisionId, weightClass, matchesDivision,
     estimateAnthro, normalize, armFactor, domLabel, winOdds, simulateMatch, simulateBatch
   };

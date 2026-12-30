@@ -71,8 +71,8 @@
 
     return {
       edition: t.edition,
-      formatLabel: t.format === 'league' ? 'Liga (todos contra todos + Playoffs Top 4)' : t.format === 'double' ? 'Doble eliminación oficial (WAF)' : 'Eliminación directa',
-      armLabel: t.arm === 'I' ? 'Brazo izquierdo' : 'Brazo derecho',
+      formatLabel: t.format === 'league' ? 'Liga (todos contra todos + Playoffs Top 4)' : t.format === 'two_arm' ? 'Campeonato a dos brazos (Absoluto)' : t.format === 'league' ? 'Liga + Playoffs Top 4' : t.format === 'double' ? 'Doble eliminación oficial (WAF)' : 'Eliminación directa',
+      armLabel: t.arm === 'A' ? 'Derecho + Izquierdo' : t.arm === 'I' ? 'Brazo izquierdo' : 'Brazo derecho',
       participants: t.participantIds.length,
       totalMatches: played.length,
       champion: t.names[t.champion] || '—',

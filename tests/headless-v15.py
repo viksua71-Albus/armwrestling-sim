@@ -25,7 +25,7 @@ with sync_playwright() as p:
     pg.goto(url)
     pg.wait_for_timeout(1400)
 
-    check('v1.' in pg.inner_text('.ver').lower(), 'badge v1.5')
+    check(any(v in pg.inner_text('.ver').lower() for v in ('v1.', 'v2.')), 'badge v1.5+')
     check(pg.evaluate('document.documentElement.scrollWidth <= window.innerWidth'), 'no horizontal scroll (Torneo)')
 
     asym = pg.evaluate("""() => {

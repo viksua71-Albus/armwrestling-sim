@@ -137,6 +137,8 @@
       id: t.id, ts: Date.now(), edition: t.edition || 'Edición',
       format: t.format, arm: t.arm, participants: t.participantIds.length,
       champion: champName, runnerUp: runnerName, third: thirdName,
+      champD: t.champD ? (t.names[t.champD] || '') : '',
+      champI: t.champI ? (t.names[t.champI] || '') : '',
       hadReset: !!(t.gfReset && t.gfReset.active && t.gfReset.done)
     });
     hof.history = hof.history.slice(0, 50);

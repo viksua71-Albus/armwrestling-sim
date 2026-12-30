@@ -547,3 +547,17 @@ dialog.modal::backdrop { background: rgba(5, 7, 11, 0.78); backdrop-filter: blur
 .tendon-warn { font-size: 10px; font-weight: 800; color: #fca5a5; }
 .ref-review-banner.sticky { background: rgba(12, 74, 110, 0.94); color: #e0f2fe; border: 2px solid #38bdf8; }
 .ref-review-banner.autopin { background: rgba(127, 29, 29, 0.95); color: #fef08a; border: 2px solid #ef4444; }
+
+/* ===== v2.0: Posición cuerpo/pierna, Desgaste nocturno/WO, Lectura rival, Sudor, Absoluto 2 brazos ===== */
+.mus-fill.pos { background: linear-gradient(90deg, #06b6d4, #22c55e); }
+.mus-fill.pos-low { background: linear-gradient(90deg, #dc2626, #f59e0b); }
+.pos-warn { margin-top: 4px; font-size: 11px; font-weight: 800; color: #fca5a5; background: rgba(220,38,38,.18); border: 1px solid rgba(239,68,68,.45); border-radius: 6px; padding: 2px 6px; }
+.stance-tag { margin-top: 3px; font-size: 11px; color: #94a3b8; }
+.ref-review-banner.read { background: rgba(99,102,241,.22); border-color: #818cf8; color: #e0e7ff; }
+.ref-review-banner.sweat { background: rgba(14,165,233,.20); border-color: #38bdf8; color: #e0f2fe; }
+.wear-pill { display: inline-block; margin-left: 6px; padding: 1px 5px; border-radius: 5px; font-size: 10px; font-weight: 700; background: rgba(245,158,11,.18); color: #fcd34d; border: 1px solid rgba(245,158,11,.35); }
+.wear-pill.crit { background: rgba(220,38,38,.22); color: #fca5a5; border-color: rgba(239,68,68,.45); }
+.wo-badge { background: rgba(239,68,68,.20); color: #fca5a5; border: 1px solid rgba(239,68,68,.45); padding: 1px 6px; border-radius: 6px; font-size: 10.5px; font-weight: 800; }
+.two-arm-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; margin-top: 12px; }
+.two-arm-col { background: rgba(15,23,42,.45); border: 1px solid var(--border); border-radius: 12px; padding: 12px; min-width: 0; }
+.two-arm-col h4 { margin: 0 0 10px; font-size: 14px; display: flex; justify-content: space-between; align-items: center; }

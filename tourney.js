@@ -144,6 +144,46 @@
 
   function createTournament(profiles, opts) {
     opts = opts || {};
+    if (opts.format === 'two_arm' && profiles.length >= 3) {
+      const subFmt = profiles.length <= 6 && profiles.length >= 4 ? 'league' : (profiles.length >= 3 ? 'double' : 'single');
+      const prefixArm = (sub, armCode) => {
+        for (const m of allMatches(sub)) {
+          m.id = armCode + '_' + m.id;
+          m.arm = armCode;
+          if (m.winTo && m.winTo.id) m.winTo.id = armCode + '_' + m.winTo.id;
+          if (m.loseTo && m.loseTo.id) m.loseTo.id = armCode + '_' + m.loseTo.id;
+        }
+        return sub;
+      };
+      const subD = prefixArm(createTournament(profiles, { ...opts, format: subFmt, arm: 'D' }), 'D');
+      const subI = prefixArm(createTournament(profiles, { ...opts, format: subFmt, arm: 'I' }), 'I');
+      const names = {};
+      const seeds = {};
+      profiles.forEach((p, i) => { names[p.id] = p.name; seeds[p.id] = i + 1; });
+      const t2 = {
+        id: 't_' + Date.now().toString(36),
+        createdAt: Date.now(),
+        edition: String(opts.edition || 'Campeonato Absoluto').trim() || 'Campeonato Absoluto',
+        arm: 'A',
+        format: 'two_arm',
+        subFormat: subFmt,
+        bestOf: opts.bestOf || 3,
+        finalBestOf: opts.finalBestOf || 5,
+        playerIds: profiles.map((p) => p.id),
+        participantIds: profiles.map((p) => p.id),
+        seeds,
+        names,
+        subD,
+        subI,
+        nightWear: {},
+        done: false,
+        champion: null, runnerUp: null, third: null,
+        champD: null, champI: null,
+        absoluteStandings: []
+      };
+      t2.absoluteStandings = computeAbsoluteStandings(t2);
+      return t2;
+    }
     const format = (opts.format === 'league' && profiles.length >= 4) ? 'league' : (opts.format === 'double' && profiles.length >= 3) ? 'double' : 'single';
     const arm = opts.arm === 'I' ? 'I' : 'D';
     const order = opts.order || 'random'; // 'random' | 'list' | 'elo'
@@ -326,6 +366,7 @@
   }
 
   function allMatches(t) {
+    if (t.format === 'two_arm') return [...allMatches(t.subD), ...allMatches(t.subI)];
     const out = [];
     if (!t) return out;
     (t.winners || []).forEach((r) => r.forEach((m) => out.push(m)));
@@ -344,6 +385,7 @@
 
   function findMatch(t, id) {
     if (!t) return null;
+    if (t.format === 'two_arm') return findMatch(t.subD, id) || findMatch(t.subI, id);
     if (t.thirdPlace && t.thirdPlace.id === id) return t.thirdPlace;
     if (t.gf && t.gf.id === id) return t.gf;
     if (t.gfReset && t.gfReset.id === id) return t.gfReset;
@@ -462,6 +504,27 @@
   }
 
   function recordResult(t, matchId, winnerSlotIdx, scores, method, stats) {
+    if (t.format === 'two_arm') {
+      const sub = findMatch(t.subD, matchId) ? t.subD : t.subI;
+      const m = recordResult(sub, matchId, winnerSlotIdx, scores, method, stats);
+      const armCode = sub === t.subI ? 'I' : 'D';
+      for (const sm of allMatches(sub)) {
+        if (!String(sm.id).startsWith(armCode + '_')) sm.id = armCode + '_' + sm.id;
+        sm.arm = armCode;
+        if (sm.winTo && sm.winTo.id && !String(sm.winTo.id).startsWith(armCode + '_')) sm.winTo.id = armCode + '_' + sm.winTo.id;
+        if (sm.loseTo && sm.loseTo.id && !String(sm.loseTo.id).startsWith(armCode + '_')) sm.loseTo.id = armCode + '_' + sm.loseTo.id;
+      }
+      t.champD = t.subD.champion || null;
+      t.champI = t.subI.champion || null;
+      t.absoluteStandings = computeAbsoluteStandings(t);
+      if (t.subD.done && t.subI.done) {
+        t.done = true;
+        t.champion = t.absoluteStandings[0] ? t.absoluteStandings[0].id : t.champD;
+        t.runnerUp = t.absoluteStandings[1] ? t.absoluteStandings[1].id : t.champI;
+        t.third = t.absoluteStandings[2] ? t.absoluteStandings[2].id : null;
+      }
+      return m;
+    }
     const m = findMatch(t, matchId);
     if (!m || m.done) return null;
     m.done = true;
@@ -469,17 +532,21 @@
     m.loser = m.slots[1 - winnerSlotIdx];
     m.scores = scores ? scores.slice() : [1, 0];
     m.method = method || 'Pin';
+    m.walkover = !!(stats && stats.walkover);
+    m.retiredId = (stats && stats.retiredId) || null;
     m.stats = stats || null;
     propagate(t);
     return m;
   }
 
   function playableMatches(t) {
+    if (t.format === 'two_arm') return [...playableMatches(t.subD), ...playableMatches(t.subI)];
     return allMatches(t).filter((m) => !m.done && m.slots[0] && m.slots[1] && m.slots[0] !== 'BYE' && m.slots[1] !== 'BYE');
   }
 
   // Combates pendientes de la ronda más temprana disponible
   function currentWaveMatches(t) {
+    if (t.format === 'two_arm') return [...currentWaveMatches(t.subD), ...currentWaveMatches(t.subI)];
     const ready = playableMatches(t);
     if (!ready.length) return [];
     // Prioridad: W temprano / L temprano / 3RD / GF / GFR
@@ -507,8 +574,95 @@
     return false;
   }
 
+  
+  /* ===== v2.0: Desgaste nocturno de torneo + chequeo médico pre-cruce ===== */
+  function _nwKey(pid, arm) { return (arm || 'D') + ':' + pid; }
+  function getNightWear(t, pid, arm) {
+    if (!t || !pid) return null;
+    if (!t.nightWear) t.nightWear = {};
+    const k = _nwKey(pid, arm || t.arm || 'D');
+    return t.nightWear[k] || { fatigue: 0, tendon: 0, gripWear: 0, matches: 0, retired: false, retiredReason: '' };
+  }
+  function updateNightWear(t, pid, med, arm) {
+    if (!t || !pid || !med) return;
+    if (!t.nightWear) t.nightWear = {};
+    const k = _nwKey(pid, arm || t.arm || 'D');
+    const prev = t.nightWear[k] || { fatigue: 0, tendon: 0, gripWear: 0, matches: 0, retired: false, retiredReason: '' };
+    const recovery = 0.52;
+    const newFat = Math.min(85, Math.round(prev.fatigue * recovery + (med.fatiguePct || 0) * 0.42));
+    const newTen = Math.min(100, Math.round(prev.tendon * 0.65 + (med.tendonStrain || 0) * 0.48));
+    const newGrip = Math.min(70, Math.round(prev.gripWear * recovery + ((med.fatiguePct || 0) * 0.25) + (med.tendonStrain || 0) * 0.12));
+    const grave = !!(med.injury && med.injury.sev === 'grave');
+    const modSevere = !!(med.injury && med.injury.sev === 'moderada' && (newTen >= 72 || newFat >= 68));
+    const retired = prev.retired || grave || modSevere || newTen >= 88;
+    const retiredReason = prev.retiredReason || (grave ? (med.injury.desc || 'Lesión grave')
+      : modSevere ? (med.injury.desc || 'Lesión moderada + sobrecarga')
+      : newTen >= 88 ? ('Sobrecarga crítica de tendón (' + newTen + '%)') : '');
+    t.nightWear[k] = {
+      fatigue: newFat, tendon: newTen, gripWear: newGrip,
+      matches: prev.matches + 1, retired, retiredReason
+    };
+  }
+  function checkPreMatchMedical(t, matchId) {
+    const m = findMatch(t, matchId);
+    if (!m || m.done || !m.slots[0] || !m.slots[1]) return null;
+    const arm = m.arm || t.arm || 'D';
+    const w0 = getNightWear(t, m.slots[0], arm);
+    const w1 = getNightWear(t, m.slots[1], arm);
+    const ret0 = !!(w0 && (w0.retired || w0.tendon >= 88));
+    const ret1 = !!(w1 && (w1.retired || w1.tendon >= 88));
+    if (!ret0 && !ret1) return { walkover: false };
+    let winnerSlotIdx = 0;
+    let retiredSlotIdx = 1;
+    if (ret0 && !ret1) { winnerSlotIdx = 1; retiredSlotIdx = 0; }
+    else if (ret0 && ret1) {
+      const score0 = (w0.tendon || 0) + (w0.fatigue || 0);
+      const score1 = (w1.tendon || 0) + (w1.fatigue || 0);
+      winnerSlotIdx = score0 <= score1 ? 0 : 1;
+      retiredSlotIdx = 1 - winnerSlotIdx;
+    }
+    const rWear = retiredSlotIdx === 0 ? w0 : w1;
+    const reason = (rWear && rWear.retiredReason) || 'Baja médica pre-combate (desgaste nocturno)';
+    return {
+      walkover: true,
+      winnerSlotIdx,
+      retiredSlotIdx,
+      retiredId: m.slots[retiredSlotIdx],
+      winnerId: m.slots[winnerSlotIdx],
+      reason
+    };
+  }
+  function _rankPointsForSub(sub) {
+    const pts = {};
+    for (const id of Object.keys(sub.names || {})) pts[id] = 0;
+    for (const m of allMatches(sub)) {
+      if (m.done && m.winner && m.winner !== 'BYE') pts[m.winner] = (pts[m.winner] || 0) + 1;
+    }
+    if (sub.champion) pts[sub.champion] = (pts[sub.champion] || 0) + 6;
+    if (sub.runnerUp) pts[sub.runnerUp] = (pts[sub.runnerUp] || 0) + 4;
+    if (sub.third) pts[sub.third] = (pts[sub.third] || 0) + 2;
+    return pts;
+  }
+  function computeAbsoluteStandings(t) {
+    if (!t || t.format !== 'two_arm') return [];
+    const ptsD = _rankPointsForSub(t.subD);
+    const ptsI = _rankPointsForSub(t.subI);
+    const rows = t.playerIds.map((id) => ({
+      id,
+      name: t.names[id] || id,
+      ptsD: ptsD[id] || 0,
+      ptsI: ptsI[id] || 0,
+      total: (ptsD[id] || 0) + (ptsI[id] || 0),
+      champD: t.subD.champion === id,
+      champI: t.subI.champion === id
+    }));
+    rows.sort((a, b) => (b.total - a.total) || ((b.champD ? 1 : 0) + (b.champI ? 1 : 0)) - ((a.champD ? 1 : 0) + (a.champI ? 1 : 0)) || (b.ptsD - a.ptsD));
+    return rows;
+  }
+
   return {
     nextPow2, seedOrder, createTournament, allMatches, findMatch, propagate,
-    recordResult, playableMatches, currentWaveMatches, isFinalPhaseMatch, computeLeagueStandings
+    recordResult, playableMatches, currentWaveMatches, isFinalPhaseMatch, computeLeagueStandings,
+    computeAbsoluteStandings, getNightWear, updateNightWear, checkPreMatchMedical
   };
 });
