@@ -1,4 +1,4 @@
-# Armwrestling Sim v2.1
+# Armwrestling Sim v2.1.1
 
 Simulador web de pulsos profesionales (Armwrestling) para PC en español.
 
@@ -18,6 +18,12 @@ Simulador web de pulsos profesionales (Armwrestling) para PC en español.
 ## Corrección v2.0.3
 
 - El cinturón y el título pertenecen siempre al ganador del torneo. La superpelea contra 🔒 Alba es una exhibición: cuenta para historial, récord, H2H y ELO, pero no da ni quita cinturón, títulos ni defensas. Los datos anteriores se corrigen al cargar o importar.
+
+## Calibración v2.1.1
+
+- La posición de rotura de brazo es menos frecuente y, tras el aviso del árbitro, lo habitual es que el luchador realine el hombro. Fracturas espirales de húmero en torno a 0,3–0,5 % por Bo5 normal y como máximo alrededor de 1–1,5 % con mucha fatiga y carga crónica de codo alta; las paradas arbitrales de seguridad son raras.
+- Los tres vectores de fuerza se contrarrestan entre sí: con los mismos atributos, un perfil de presión lateral y uno de presión atrás más subida son competitivos.
+- El luchador corrige el apoyo del codo dentro del pad; solo un deslizamiento ocasional lo lleva hasta el borde, por lo que hay menos faltas de codo fuera.
 
 ## Novedades v2.1
 

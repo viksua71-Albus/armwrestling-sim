@@ -123,8 +123,8 @@
     const winDropA = clamp(-norm, 0, 1) * 34, winDropB = clamp(norm, 0, 1) * 34;
     const commitA = shoulderCommit === 0 ? 12 : 0;
     const commitB = shoulderCommit === 1 ? -12 : 0;
-    const sxA = 315 + norm * 18 + commitA, syA = 178 + winDropA + (norm > 0 ? norm * 8 : 0);
-    const sxB = 605 + norm * 18 + commitB, syB = 178 + winDropB + (norm < 0 ? -norm * 8 : 0);
+    const sxA = 315 + norm * 18 + commitA + epShiftA * 0.85, syA = 178 + winDropA + (norm > 0 ? norm * 8 : 0);
+    const sxB = 605 + norm * 18 + commitB - epShiftB * 0.85, syB = 178 + winDropB + (norm < 0 ? -norm * 8 : 0);
     const padTopAtPin = 268 - (28 + absN * 14);
     const handBottomY = hy + 18.5; // borde inferior del puño inferior entrelazado
     const flexA = clamp(-norm, 0, 1), flexB = clamp(norm, 0, 1);

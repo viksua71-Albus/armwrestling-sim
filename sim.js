@@ -649,9 +649,13 @@
           const opp = 1 - i;
           const losing = (i === 0 && angle > 20) || (i === 1 && angle < -20);
           const styleDir = styles[i] === 'toproll' ? -16 : styles[i] === 'press' ? 18 : 6;
-          const dragFromOppBack = (fighters[opp].backPressure - fighters[i].backPressure) * 0.28;
+          const dragFromOppBack = ((fighters[opp].backPressure - fighters[i].backPressure) - (fighters[opp].sidePressure - fighters[i].sidePressure) * 0.5) * 0.16;
           const shiftDelta = styleDir + (losing ? 14 : 0) + dragFromOppBack + (rng() - 0.5) * 26;
-          elbowPos[i] = clamp(elbowPos[i] + shiftDelta * 0.45, -100, 100);
+          // v2.1.1: el atleta corrige su apoyo; solo a veces se desliza hasta el borde del pad
+          const elbowSlip = rng() < (0.004 + (1 - stamina[i]) * 0.012 + (bodyPos[i] < 40 ? 0.005 : 0));
+          const target = clamp(shiftDelta * 2.2, -76, 76);
+          if (elbowSlip) elbowPos[i] = clamp((elbowPos[i] < 0 || (elbowPos[i] === 0 && styleDir < 0) ? -1 : 1) * (90 + rng() * 10), -100, 100);
+          else elbowPos[i] = clamp(elbowPos[i] * 0.35 + target * 0.65, -100, 100);
           const absE = Math.abs(elbowPos[i]);
           if (absE >= 82) {
             elbowOverShift[i] = true;
@@ -688,23 +692,22 @@
           const af = armFactor(f, arm);
           const stamF = (0.48 + 0.52 * stamina[i]);
           const noise = 0.88 + rng() * 0.24;
-          const side = f.sidePressure * af * stamF * tendonPenArr[i] * posMultArr[i] * (0.72 + 0.28 * mus[i].bicep) * noise;
-          const back = f.backPressure * af * stamF * fingerPenArr[i] * cutGripMult[i] * (0.68 + 0.32 * mus[i].bicep) * (stances[i] === 'leg_hook' ? 1.07 : 1.0) * noise;
-          const rise = f.rise * af * stamF * setupBoostArr[i] * riserBoostArr[i] * cutGripMult[i] * (0.65 + 0.35 * mus[i].wrist) * noise;
+          // v2.1.1: los estados corporales afectan a los tres vectores; cada dirección conserva sus propias particularidades.
+          const commonPos = 0.45 + 0.55 * posMultArr[i];
+          const side = f.sidePressure * af * stamF * tendonPenArr[i] * posMultArr[i] * (0.5 + 0.5 * cutGripMult[i]) * (0.72 + 0.28 * mus[i].bicep) * noise;
+          const back = f.backPressure * af * stamF * (0.65 + 0.35 * tendonPenArr[i]) * commonPos * (0.5 + 0.5 * fingerPenArr[i]) * cutGripMult[i] * (0.72 + 0.28 * mus[i].bicep) * noise;
+          const rise = f.rise * af * stamF * (0.65 + 0.35 * tendonPenArr[i]) * commonPos * (1 + (setupBoostArr[i] - 1) * 0.5) * (1 + (riserBoostArr[i] - 1) * 0.5) * cutGripMult[i] * (0.68 + 0.32 * mus[i].wrist) * noise;
           return { side: round1(side * 0.68), back: round1(back * 0.68), rise: round1(rise * 0.68) };
         });
 
-        // Interacción 3D real: ganar Back Pressure alarga la palanca del rival y penaliza su Side Pressure
+        // v2.1.1: Contrapesos entre vectores. Back alarga el brazo rival; Side lo cierra y lo descentra; Rise abre la altura.
         const vec3D = [0, 1].map((i) => {
           const opp = 1 - i;
-          const backDiff = (rawVec[opp].back - rawVec[i].back) / Math.max(20, rawVec[opp].back + rawVec[i].back);
-          const stretchedPenalty = backDiff > 0 ? clamp(1 - backDiff * 0.55, 0.68, 1.0) : 1.0;
-          const riseDiff = (rawVec[opp].rise - rawVec[i].rise) / Math.max(20, rawVec[opp].rise + rawVec[i].rise);
-          const risePenalty = riseDiff > 0 ? clamp(1 - riseDiff * 0.26, 0.82, 1.0) : 1.0;
+          const adv = (k) => Math.max(0, (rawVec[opp][k] - rawVec[i][k]) / Math.max(20, rawVec[opp][k] + rawVec[i][k]));
           return {
-            side: round1(rawVec[i].side * stretchedPenalty * elbowLeverMult[i]),
-            back: round1(rawVec[i].back * (elbowPos[i] < -15 ? 1.06 : 1.0)),
-            rise: round1(rawVec[i].rise * risePenalty)
+            side: round1(rawVec[i].side * clamp(1 - adv('back') * 0.28, 0.86, 1)),
+            back: round1(rawVec[i].back * clamp(1 - adv('side') * 0.32, 0.86, 1)),
+            rise: round1(rawVec[i].rise * clamp(1 - adv('side') * 0.20 - adv('rise') * 0.10, 0.86, 1))
           };
         });
         lastVec3D = vec3D;
@@ -717,9 +720,15 @@
         }
 
         const effArr = [0, 1].map((i) => {
-          const wKey = styles[i];
-          const w = VECTOR_WEIGHTS[wKey] || VECTOR_WEIGHTS.hook;
-          const base3D = (vec3D[i].side * w.side + vec3D[i].back * w.back + vec3D[i].rise * w.rise) / 0.68;
+          const styleW = VECTOR_WEIGHTS[styles[i]] || VECTOR_WEIGHTS.hook;
+          const v = vec3D[i], o = vec3D[1 - i];
+          // El especialista desplaza parte del esfuerzo hacia el vector en el que domina, sin perder su estilo.
+          const rel = (k) => Math.pow(Math.max(5, v[k]) / Math.max(5, o[k]), 0.20);
+          const rawW = { side: styleW.side * rel('side'), back: styleW.back * rel('back'), rise: styleW.rise * rel('rise') };
+          const wSum = rawW.side + rawW.back + rawW.rise;
+          const weighted = (v.side * rawW.side + v.back * rawW.back + v.rise * rawW.rise) / wSum * 0.75
+            + (v.side + v.back + v.rise) / 3 * 0.25;
+          const base3D = weighted / 0.68;
           return base3D * (1 + styleBonus(styles[i], styles[1 - i])) * gripMult[i] * strapBoostArr[i] * readMultArr[i] * bleedDragArr[i] * elbowLeverMult[i];
         });
         const eff0 = effArr[0];
@@ -824,7 +833,7 @@
             const qual = styles[ci] === 'toproll' && (fc.leverCm >= opp.leverCm - 0.5 || fc.pronation >= 66);
             if (qual && !roundManeuvers.posting_toproll[ci] && rng() < 0.36) {
               roundManeuvers.posting_toproll[ci] = true;
-              const push = (ci === 0 ? -1 : 1) * (16 + rng() * 14);
+              const push = (ci === 0 ? -1 : 1) * (16 + rng() * 14) * clamp(1 + 1.2 * ((vec3D[ci].back * 0.45 + vec3D[ci].rise * 0.55) - (vec3D[1-ci].side * 0.35 + vec3D[1-ci].back * 0.30 + vec3D[1-ci].rise * 0.35)) / Math.max(20, vec3D[ci].rise + vec3D[1-ci].rise), 0.60, 1.25);
               angle = clamp(angle + push, -90, 90);
               med[ci].wristPronator = clamp(med[ci].wristPronator + 3.2 * boScale, 0, 100);
               if (!strapped) fingers[1 - ci] = clamp(fingers[1 - ci] - 24, 0, 100);
@@ -847,7 +856,7 @@
           const qual = (fDef.leverCm >= fAtk.leverCm - 1.0 || fDef.backPressure >= 60);
           if (qual && !roundManeuvers.kings_move[def] && rng() < 0.45) {
             roundManeuvers.kings_move[def] = true;
-            const pullBack = (def === 0 ? -1 : 1) * (14 + rng() * 10);
+            const pullBack = (def === 0 ? -1 : 1) * (14 + rng() * 10) * clamp(1 + ((vec3D[def].back + vec3D[def].rise) / 2 - vec3D[atk].side) / Math.max(40, vec3D[def].back + vec3D[atk].side) * 1.4, 0.60, 1.20);
             angle = clamp(angle + pullBack, -82, 82);
             stamina[atk] = clamp(stamina[atk] - 0.085, 0.10, 1.0);
             mus[atk].bicep = clamp(mus[atk].bicep - 0.085, 0.05, 1.0);
@@ -871,7 +880,7 @@
             const qual = (styles[ci] === 'press' || (fc.sidePressure >= 66 && fc.weight >= 78));
             if (qual && !roundManeuvers.flop_wrist_press[ci] && rng() < 0.26) {
               roundManeuvers.flop_wrist_press[ci] = true;
-              const crush = (ci === 0 ? -1 : 1) * (24 + rng() * 14);
+              const crush = (ci === 0 ? -1 : 1) * (24 + rng() * 14) * clamp(1 + (vec3D[ci].side - (vec3D[1-ci].side + vec3D[1-ci].back + vec3D[1-ci].rise) / 3) / Math.max(40, vec3D[ci].side + vec3D[1-ci].side) * 1.2, 0.65, 1.35);
               angle = clamp(angle + crush, -90, 90);
               const fpRes = (1.12 - fc.tendon * 0.035) * boScale;
               med[ci].humerusRisk = clamp(med[ci].humerusRisk + 6.8 * fpRes, 0, 100);
@@ -1083,12 +1092,14 @@
         // v1.6 + v2.1: Faltas oficiales WAF integradas con el desplazamiento excesivo del codo en el pad
         const shoulderFoulTrig = kmShoulderFoul || pressCommitFoulRisk;
         const shiftFoulIdx = elbowOverShift[0] && Math.abs(elbowPos[0]) >= 90 ? 0 : (elbowOverShift[1] && Math.abs(elbowPos[1]) >= 90 ? 1 : -1);
-        const shiftFoulTrig = shiftFoulIdx >= 0 && rng() < (Math.abs(elbowPos[shiftFoulIdx]) >= 96 ? 0.85 : 0.42);
+        const shiftFoulTrig = shiftFoulIdx >= 0 && rng() < (Math.abs(elbowPos[shiftFoulIdx]) >= 96 ? 0.34 : 0.18);
         const foulCandidate = shoulderFoulTrig && activeManeuver ? activeManeuver.by : (shiftFoulTrig ? shiftFoulIdx : (angle > 36 ? 0 : angle < -36 ? 1 : (rng() < 0.5 ? 0 : 1)));
         const fCand = fighters[foulCandidate];
-        const foulBase = (styles[foulCandidate] === 'press' ? 0.065 : 0.035) + (Math.abs(angle) > 45 ? 0.045 : 0) + (elbowOverShift[foulCandidate] ? 0.14 : 0) - fCand.exp * 0.006;
-        if ((shoulderFoulTrig || shiftFoulTrig || (tick >= 1 && Math.abs(angle) < 88 && rng() < Math.max(0.012, foulBase)))) {
-          if (shiftFoulTrig || elbowOverShift[foulCandidate]) elbowFoulFromShift++;
+        const foulBase = (styles[foulCandidate] === 'press' ? 0.065 : 0.035) + (Math.abs(angle) > 45 ? 0.045 : 0) - fCand.exp * 0.006;
+        const candidateWouldElbowOff = !shoulderFoulTrig && !((foulCandidate === 0 && angle >= 55) || (foulCandidate === 1 && angle <= -55));
+        const randomFoulProb = Math.max(0.012, foulBase) * (candidateWouldElbowOff ? 0.03 : 0.55);
+        if ((shoulderFoulTrig || shiftFoulTrig || (tick >= 1 && Math.abs(angle) < 88 && rng() < randomFoulProb))) {
+          if (!shoulderFoulTrig && (shiftFoulTrig || elbowOverShift[foulCandidate])) elbowFoulFromShift++;
           elbowPos[foulCandidate] = 0;
           const candLosingPos = (foulCandidate === 0 && angle >= 55) || (foulCandidate === 1 && angle <= -55);
           const fType = shoulderFoulTrig ? 'shoulder_below' : candLosingPos ? 'losing_foul' : 'elbow_off';
@@ -1131,20 +1142,19 @@
           }
         }
 
-        // v2.1: Posición de rotura de brazo (hombro girado lejos de la mano + codo por detrás bajo torsión, ligada a 🦵 Posición y fatiga)
+        // v2.1.1: Posición de rotura de brazo (hombro girado lejos de la mano + codo por detrás bajo torsión, ligada a 🦵 Posición y fatiga)
         for (let i = 0; i < 2; i++) {
           const trapped = (i === 0 && angle >= 60) || (i === 1 && angle <= -60);
           const posMisaligned = bodyPos[i] < 38; // hombro girado lejos de la mano y codo atrás
           const fatigued = stamina[i] < 0.52 || mus[i].bicep < 0.28 || mus[i].wrist < 0.28;
-          const sideTorque = vec3D[1 - i].side + vec3D[i].side * 0.45;
-          const highHum = med[i].humerusRisk >= 74 && bodyPos[i] < 52;
           const forcedHere = opts.forceArmBreak && i === (angle >= 0 ? 0 : 1);
-          if ((trapped && tension >= 68 && (posMisaligned || (fatigued && bodyPos[i] < 50) || highHum)) || forcedHere) {
-            const add = 6 + Math.max(0, Math.abs(angle) - 60) * 0.36
-              + (posMisaligned ? (40 - bodyPos[i]) * 0.60 : 0)
-              + (fatigued ? (1 - stamina[i]) * 24 : 0)
-              + (sideTorque > 78 ? (sideTorque - 78) * 0.16 : 0)
-              + elbowLoadInit[i] * 0.14
+          const fatigueLoad = clamp((1 - stamina[i]) * 0.7 + (Number(initState[i].fatigue) || 0) / 100 * 0.8 + elbowLoadInit[i] / 100 * 0.65, 0, 2.2);
+          // La mayoría de los perdedores mantiene el hombro alineado; la torsión peligrosa es una excepción.
+          const exposureProb = clamp((0.025 + (posMisaligned ? (40 - bodyPos[i]) * 0.0008 : 0) + fatigueLoad * 0.050) * (armBreakRisk[i] > 0 ? 0.45 : 1), 0.015, 0.20);
+          if (forcedHere || (trapped && Math.abs(angle) < 89 && tension >= 60 && (posMisaligned || (fatigued && bodyPos[i] < 50)) && rng() < exposureProb)) {
+            const add = 52 + Math.max(0, Math.abs(angle) - 60) * 0.30
+              + (posMisaligned ? (40 - bodyPos[i]) * 0.22 : 0)
+              + fatigueLoad * 9
               + (forcedHere ? 58 : 0);
             armBreakRisk[i] = clamp(armBreakRisk[i] + add, 0, 100);
             med[i].humerusRisk = clamp(med[i].humerusRisk + (4.2 + (posMisaligned ? 3.2 : 0)) * boScale, 0, 100);
@@ -1154,15 +1164,19 @@
               events.push({ type: 'arm_break_warn', round: roundNum, by: i, risk: Math.round(armBreakRisk[i]), text: 'Ronda ' + roundNum + ': 🦴 ¡Cuidado brazo! ' + fighters[i].name + ' gira el hombro lejos de la mano (torsión humeral ' + Math.round(armBreakRisk[i]) + '%).' });
             }
           } else {
-            armBreakRisk[i] = clamp(armBreakRisk[i] - 12, 0, 100);
+            armBreakRisk[i] = clamp(armBreakRisk[i] - 14, 0, 100);
           }
         }
 
-        // Umbral crítico de rotura (>= 88%): cede pin, parada de seguridad del árbitro o fractura espiral real de húmero (rara pero real)
-        const abCrit = armBreakRisk[0] >= 88 ? 0 : (armBreakRisk[1] >= 88 ? 1 : -1);
+        // Tras el aviso, lo habitual es realinear el hombro; el resultado crítico (fractura o parada) es raro.
+        const abCrit = armBreakRisk[0] >= 58 ? 0 : (armBreakRisk[1] >= 58 ? 1 : -1);
         if (abCrit >= 0 && (Math.abs(angle) >= 60 || opts.forceArmBreak)) {
           const fractureRoll = rng();
-          const fractureProb = clamp(0.004 + (bodyPos[abCrit] < 26 ? 0.014 : 0) + (stamina[abCrit] < 0.30 ? 0.018 : 0) + (elbowLoadInit[abCrit] >= 50 ? 0.045 : 0), 0.004, 0.085);
+          const stressFill = clamp((1 - stamina[abCrit]), 0, 1);
+          const fractureProb = clamp(0.016 + (bodyPos[abCrit] < 26 ? 0.004 : 0) + stressFill * 0.008
+            + (Number(initState[abCrit].fatigue) || 0) / 100 * 0.016
+            + (Number(initState[abCrit].damage) || 0) / 100 * 0.008
+            + elbowLoadInit[abCrit] / 100 * 0.026, 0.016, 0.085);
           const isFracture = opts.forceArmBreak === 'fracture' ? true : (opts.forceArmBreak === 'tko' || opts.forceArmBreak === 'concede') ? false : (fractureRoll < fractureProb);
           if (isFracture) {
             roundWinner = 1 - abCrit;
@@ -1180,8 +1194,19 @@
             events.push({ type: 'humerus_fracture', round: roundNum, by: abCrit, winner: roundWinner, text: 'Ronda ' + roundNum + ': 🦴 FRACTURA ESPIRAL DE HÚMERO de ' + fighters[abCrit].name + ' — Parada médica inmediata.' });
             break;
           }
-          const concedeVol = opts.forceArmBreak === 'tko' ? false : (opts.forceArmBreak === 'concede' ? true : rng() < 0.66);
-          if (concedeVol) {
+          const outcomeRoll = rng();
+          const stopProb = clamp(0.045 + (bodyPos[abCrit] < 20 ? 0.015 : 0) + (1 - stamina[abCrit]) * 0.025, 0.045, 0.09);
+          const stopsMatch = outcomeRoll < stopProb;
+          if (!opts.forceArmBreak && !stopsMatch && outcomeRoll < 0.88) {
+            steps.push(mkStep({
+              angle: round1(angle), strapped, tension: round1(tension), forceKgA: forceKg0, forceKgB: forceKg1,
+              event: 'pull',
+              note: '🦴 ¡Cuidado brazo! ' + fighters[abCrit].name + ' gira el hombro lejos de la mano (' + Math.round(armBreakRisk[abCrit]) + '%); el árbitro le ordena realinearse.'
+            }));
+            armBreakRisk[abCrit] = 30;
+            bodyPos[abCrit] = clamp(bodyPos[abCrit] + 22, 8, 100);
+            events.push({ type: 'arm_break_corrected', round: roundNum, by: abCrit, text: 'Ronda ' + roundNum + ': 🛡️ ' + fighters[abCrit].name + ' realinea el hombro tras el aviso «¡Cuidado brazo!».' });
+          } else if (opts.forceArmBreak === 'tko' ? false : (opts.forceArmBreak === 'concede' ? true : !stopsMatch)) {
             roundWinner = 1 - abCrit;
             roundMethod = 'Cede pin (evita fractura)';
             safetyConcedeCount++;
@@ -1292,7 +1317,9 @@
       const wantReview = forced ? true : (isPinEnd && !isFlashPin && rvRoll < 0.17) || (isLosingFoulEnd && rvRoll < 0.45);
       if (wantReview) {
         const vRoll = forced ? ({ pin_valid: 0.1, elbow_foul: 0.5, restart: 0.9 }[forced] != null ? { pin_valid: 0.1, elbow_foul: 0.5, restart: 0.9 }[forced] : rng()) : rng();
-        const verdict = vRoll < 0.62 ? 'pin_valid' : vRoll < 0.82 ? 'elbow_foul' : 'restart';
+        const reviewEdge = Math.abs(elbowPos[roundWinner] || 0) >= 70;
+        const elbowReviewEnd = forced === 'elbow_foul' ? 0.82 : (0.62 + (reviewEdge ? 0.20 : 0.05));
+        const verdict = vRoll < 0.62 ? 'pin_valid' : vRoll < elbowReviewEnd ? 'elbow_foul' : vRoll < 0.82 ? 'pin_valid' : 'restart';
         review = {
           reason: isLosingFoulEnd ? 'Falta en posición perdedora al límite' : 'Pin milimétrico',
           verdict,

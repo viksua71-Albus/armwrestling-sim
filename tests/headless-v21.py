@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Armwrestling Sim v2.1 — Fuerza en 3D, Posición de rotura de brazo, Desplazamiento de codo en el pad, Pesaje/corte de peso y Carga crónica de codo."""
-import os, sys, time, subprocess, json
+import os, sys, time, subprocess, json, re
 from playwright.sync_api import sync_playwright
 
 ROOT = '/workspace/armwrestling-sim'
@@ -31,9 +31,12 @@ try:
 
         # 0) Versión, caché sw.js, assets ?v=2.1, banner intacto, sin scroll horizontal
         ver = pg.inner_text('.ver').strip()
-        check(ver == 'v2.1', f'badge v2.1 visible ({ver})')
+        check(ver == 'v2.1.1', f'badge v2.1.1 visible ({ver})')
         sw_txt = open(os.path.join(ROOT, 'sw.js')).read()
-        check("armwrestling-sim-v2.1" in sw_txt and "?v=2.1" in sw_txt, 'sw.js caché armwrestling-sim-v2.1 y assets ?v=2.1')
+        assets = pg.evaluate("""() => Array.from(document.querySelectorAll('script[src], link[rel=stylesheet], .hero-banner img')).map(e => e.getAttribute('src') || e.getAttribute('href'))""")
+        check("'armwrestling-sim-v2.1.1'" in sw_txt and all(a.endswith('?v=2.1.1') for a in assets)
+              and all(x == '2.1.1' for x in re.findall(r'\?v=([0-9.]+)', sw_txt)),
+              'sw.js caché armwrestling-sim-v2.1.1 y assets ?v=2.1.1')
         banner_ok = pg.evaluate("""() => {
             const img = document.querySelector('.hero-banner img');
             return !!img && img.complete && img.naturalWidth > 0 && img.getBoundingClientRect().height >= 240;
@@ -47,7 +50,8 @@ try:
             const SIM = window.ASim;
             const CAR = window.ACareer;
 
-            // 1A) Fuerza en 3D: Side puro vs Back+Rise
+            // 1A) Fuerza en 3D — Caso EXTREMO: perfiles muy desiguales (se conservan atributos distintos y vectores extremos).
+            // No representa un enfrentamiento equilibrado; sirve para comprobar que ganar atrás puede compensar perder de lado.
             const sideSpec = { name: 'Lado Puro', sex: 'M', height: 178, weight: 90, age: 30, grip: 6, tendon: 7, exp: 3, sidePressureOverride: 115, backPressureOverride: 55, riseOverride: 55 };
             const backSpec = { name: 'Atrás y Subida', sex: 'M', height: 185, weight: 90, age: 30, grip: 8, tendon: 7, exp: 3, sidePressureOverride: 62, backPressureOverride: 118, riseOverride: 110 };
             let backWins = 0, backDefeatedSideRounds = 0;
@@ -57,14 +61,34 @@ try:
                 backDefeatedSideRounds += r.summary.backDefeatedSideRounds || 0;
             }
 
-            // 1B) Posición de rotura de brazo (600 Bo5 normales + 300 fatigados con carga de codo)
+            // 1A-equilibrada) Mismos atributos y misma suma de vectores (270); solo cambia el reparto. Se alternan las esquinas.
+            const eqBase = { sex: 'M', height: 182, weight: 90, age: 30, grip: 7, tendon: 7, exp: 3 };
+            const eqProfile = (name, v) => Object.assign({}, eqBase, { name, sidePressureOverride: v[0], backPressureOverride: v[1], riseOverride: v[2] });
+            const eqDuel = (v1, v2, seed0) => {
+                const x = eqProfile('Perfil X', v1), y = eqProfile('Perfil Y', v2);
+                let xWins = 0;
+                for (let i = 0; i < 300; i++) {
+                    const o = { arm: 'D', bestOf: 5, seed: seed0 + i };
+                    if (i % 2 === 0) { if (SIM.simulateMatch(x, y, o).summary.winner === 0) xWins++; }
+                    else { if (SIM.simulateMatch(y, x, o).summary.winner === 1) xWins++; }
+                }
+                return +(xWins / 3).toFixed(1);
+            };
+            const eqSideVsBack = eqDuel([120, 75, 75], [75, 97.5, 97.5], 30000);
+            const eqSideVsBalanced = eqDuel([120, 75, 75], [90, 90, 90], 31000);
+            const eqBalancedVsBack = eqDuel([90, 90, 90], [80, 95, 95], 32000);
+            const eqSideVsBackModerate = eqDuel([110, 80, 80], [80, 95, 95], 33000);
+
+            // 1B) Posición de rotura de brazo (3000 Bo5 normales + 3000 fatigados con carga de codo)
             const a = { name: 'Atleta A', sex: 'M', height: 182, weight: 88, age: 31, grip: 7, tendon: 6, exp: 3 };
             const b = { name: 'Atleta B', sex: 'M', height: 180, weight: 86, age: 33, grip: 6, tendon: 6, exp: 3 };
-            let warns = 0, concedes = 0, refStops = 0, fracsNorm = 0, maxFracDays = 0, minFracDays = 999;
-            let shiftEvents = 0, shiftFouls = 0;
-            for (let i = 0; i < 600; i++) {
+            const N = 3000;
+            let warns = 0, warnMatches = 0, concedes = 0, refStops = 0, fracsNorm = 0, maxFracDays = 0, minFracDays = 999;
+            let shiftEvents = 0, shiftFouls = 0, elbowOff = 0;
+            for (let i = 0; i < N; i++) {
                 const r = SIM.simulateMatch(a, b, { arm: 'D', bestOf: 5, seed: 2000 + i });
                 warns += r.summary.armBreakWarnings || 0;
+                if (r.summary.armBreakWarnings > 0) warnMatches++;
                 concedes += r.summary.safetyConcedeCount || 0;
                 refStops += r.summary.armBreakRefStops || 0;
                 if (r.summary.humerusFractureBy >= 0) {
@@ -75,11 +99,14 @@ try:
                 }
                 shiftEvents += r.summary.elbowShiftEvents || 0;
                 shiftFouls += r.summary.elbowFoulFromShift || 0;
+                elbowOff += (r.summary.medical[0].foulTypes.elbow_off || 0) + (r.summary.medical[1].foulTypes.elbow_off || 0);
             }
-            let fracsFat = 0;
-            for (let i = 0; i < 300; i++) {
-                const r = SIM.simulateMatch(a, b, { arm: 'D', bestOf: 5, stateA: { fatigue: 65, damage: 45, elbowLoad: 75 }, stateB: { fatigue: 65, damage: 45, elbowLoad: 75 }, seed: 5000 + i });
+            let fracsFat = 0, warnsFat = 0, refStopsFat = 0;
+            for (let i = 0; i < N; i++) {
+                const r = SIM.simulateMatch(a, b, { arm: 'D', bestOf: 5, stateA: { fatigue: 65, damage: 45, elbowLoad: 75 }, stateB: { fatigue: 65, damage: 45, elbowLoad: 75 }, seed: 90000 + i });
                 if (r.summary.humerusFractureBy >= 0) fracsFat++;
+                warnsFat += r.summary.armBreakWarnings || 0;
+                refStopsFat += r.summary.armBreakRefStops || 0;
             }
 
             // 1C) Pesaje y corte de peso (150 Bo5: sin corte vs corte grande de 10 kg)
@@ -114,9 +141,9 @@ try:
             const protAlbuchis = CAR.isProtectedName('ALBUCHIS');
 
             return {
-                backWins, backDefeatedSideRounds,
-                warns, concedes, refStops, fracsNorm, fracsNormPct: +(fracsNorm / 6).toFixed(2),
-                fracsFat, fracsFatPct: +(fracsFat / 3).toFixed(2), minFracDays, maxFracDays,
+                backWins, backDefeatedSideRounds, eqSideVsBack, eqSideVsBalanced, eqBalancedVsBack, eqSideVsBackModerate, N, warnMatches, warnsFat, refStopsFat, elbowOff,
+                warns, concedes, refStops, fracsNorm, fracsNormPct: +(fracsNorm / N * 100).toFixed(2),
+                fracsFat, fracsFatPct: +(fracsFat / N * 100).toFixed(2), minFracDays, maxFracDays,
                 shiftEvents, shiftFouls,
                 noCutWins, bigCutCramps, avgTsNo: +(tsNo / 150).toFixed(1), avgTsBig: +(tsBig / 150).toFixed(1),
                 auto84WeighIn: auto84.weighInKg, auto84Cut: auto84.weightCutKg,
@@ -126,11 +153,18 @@ try:
         }""")
         print('ENGINE v2.1:', json.dumps(eng, ensure_ascii=False))
 
-        check(eng['backWins'] >= 90 and eng['backDefeatedSideRounds'] >= 150, f"1) Fuerza 3D: Back+Rise vence a Side puro ({eng['backWins']}/120, rondas={eng['backDefeatedSideRounds']})")
-        check(eng['warns'] >= 50 and eng['refStops'] >= 20 and 0.5 <= eng['fracsNormPct'] <= 6.0 and eng['minFracDays'] >= 120 and eng['maxFracDays'] <= 180,
-              f"2) Rotura de brazo rara pero real: norm={eng['fracsNorm']}/600 ({eng['fracsNormPct']}%), fat={eng['fracsFat']}/300 ({eng['fracsFatPct']}%), avisos={eng['warns']}, paradas={eng['refStops']}, baja={eng['minFracDays']}-{eng['maxFracDays']}d")
-        check(eng['fracsFatPct'] >= eng['fracsNormPct'], f"2b) Fatiga+carga elevan riesgo fractura ({eng['fracsFatPct']}% >= {eng['fracsNormPct']}%)")
-        check(eng['shiftEvents'] >= 200 and eng['shiftFouls'] >= 30, f"3) Codo en el pad: eventos={eng['shiftEvents']}, faltas WAF integradas={eng['shiftFouls']}")
+        check(all(40 <= eng[k] <= 60 for k in ('eqSideVsBack', 'eqSideVsBalanced', 'eqBalancedVsBack', 'eqSideVsBackModerate')),
+              f"1) Fuerza 3D equilibrada (mismos atributos, suma 270): lateral vs atrás+subida {eng['eqSideVsBack']}%, lateral vs equilibrado {eng['eqSideVsBalanced']}%, equilibrado vs atrás+subida moderado {eng['eqBalancedVsBack']}%, moderado lateral vs atrás+subida {eng['eqSideVsBackModerate']}%")
+        check(eng['backWins'] >= 78 and eng['backDefeatedSideRounds'] >= 150,
+              f"1x) Caso EXTREMO (no equilibrado): Back+Rise vence a Side puro ({eng['backWins']}/120, rondas={eng['backDefeatedSideRounds']})")
+        n = eng['N']
+        check(0 < eng['warnMatches'] / n <= 0.25 and 0 < eng['refStops'] / n <= 0.03 and eng['refStopsFat'] / n <= 0.04
+              and 0.30 <= eng['fracsNormPct'] <= 0.50 and eng['minFracDays'] >= 120 and eng['maxFracDays'] <= 180,
+              f"2) Rotura de brazo: fracturas normales={eng['fracsNorm']}/{n} ({eng['fracsNormPct']}%), avisos={eng['warns']} en {eng['warnMatches']} combates ({100*eng['warnMatches']/n:.1f}%), cesiones={eng['concedes']}, paradas={eng['refStops']} ({100*eng['refStops']/n:.2f}%), baja={eng['minFracDays']}-{eng['maxFracDays']}d")
+        check(eng['fracsFatPct'] > eng['fracsNormPct'] and eng['fracsFatPct'] <= 1.5,
+              f"2b) Fatiga+carga: fracturas={eng['fracsFat']}/{n} ({eng['fracsFatPct']}%), avisos={eng['warnsFat']}, paradas={eng['refStopsFat']} (normal={eng['fracsNormPct']}%)")
+        check(eng['shiftEvents'] >= 200 and 0 < eng['shiftFouls'] / n < 0.20 and 0 < eng['elbowOff'] / n < 0.20,
+              f"3) Codo en el pad: eventos={eng['shiftEvents']}, faltas por desplazamiento={eng['shiftFouls']} ({eng['shiftFouls']/n:.3f}/Bo5), total codo fuera={eng['elbowOff']} ({eng['elbowOff']/n:.3f}/Bo5)")
         check(eng['noCutWins'] >= 100 and eng['bigCutCramps'] >= 40 and eng['avgTsBig'] > eng['avgTsNo'] + 8 and eng['auto84WeighIn'] == 80 and eng['auto84Cut'] == 4,
               f"4) Pesaje/corte: sinCorte={eng['noCutWins']}/150, calambres={eng['bigCutCramps']}, tendón {eng['avgTsNo']} vs {eng['avgTsBig']}, auto84->{eng['auto84WeighIn']}kg (-{eng['auto84Cut']}kg)")
         check(eng['epi80'] > eng['epi0'] + 30 and eng['legacyMigratedZero'] and eng['loadAfter15d'] < eng['loadNow'] - 15,
@@ -212,6 +246,8 @@ try:
               'HUD en directo muestra vectores 3D y posición de codo en el pad')
         hscroll_fight = pg.evaluate("() => document.documentElement.scrollWidth - window.innerWidth")
         check(hscroll_fight <= 0, f'sin scroll horizontal en Combate (diff={hscroll_fight})')
+        pg.evaluate("() => { const e = document.querySelector('#table-svg-wrap'); window.scrollTo(0, window.scrollY + e.getBoundingClientRect().top - 18); }")
+        pg.wait_for_timeout(300)
         pg.screenshot(path=os.path.join(SHOTS, 'v21-combate-3d.png'))
 
         # Completar combate para acumular carga crónica de codo y daño
