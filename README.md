@@ -1,4 +1,4 @@
-# Armwrestling Sim v2.0.1
+# Armwrestling Sim v2.0.2
 
 Simulador web de pulsos profesionales (Armwrestling) para PC en español.
 
@@ -10,3 +10,7 @@ Simulador web de pulsos profesionales (Armwrestling) para PC en español.
 ## Corrección v2.0.1
 
 - Carga masiva tolerante: detecta cada campo por su contenido, descarta el índice inicial y acepta coma, punto y coma, tabulador, · y |, con decimales españoles y avisos para datos opcionales ausentes.
+
+## Cambio v2.0.2
+
+- Cartel «Arm Wrestling Tournament · Alba.com» a todo el ancho, visible en todas las pestañas, con fondo neón difuminado.
