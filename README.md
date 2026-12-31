@@ -1,4 +1,4 @@
-# Armwrestling Sim v2.0.2
+# Armwrestling Sim v2.0.3
 
 Simulador web de pulsos profesionales (Armwrestling) para PC en español.
 
@@ -14,3 +14,7 @@ Simulador web de pulsos profesionales (Armwrestling) para PC en español.
 ## Cambio v2.0.2
 
 - Cartel «Arm Wrestling Tournament · Alba.com» a todo el ancho, visible en todas las pestañas, con fondo neón difuminado.
+
+## Corrección v2.0.3
+
+- El cinturón y el título pertenecen siempre al ganador del torneo. La superpelea contra 🔒 Alba es una exhibición: cuenta para historial, récord, H2H y ELO, pero no da ni quita cinturón, títulos ni defensas. Los datos anteriores se corrigen al cargar o importar.

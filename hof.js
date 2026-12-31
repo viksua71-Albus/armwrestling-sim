@@ -160,7 +160,7 @@
     hof.challenges = Array.isArray(hof.challenges) ? hof.challenges : [];
     hof.players = hof.players && typeof hof.players === 'object' ? hof.players : {};
     hof.challenges.unshift({
-      ts: Date.now(), challenger: champName, defender: albaName, winner: winnerName,
+      ts: Date.now(), challenger: champName, defender: albaName, winner: winnerName, exhibition: true,
       arm, scores: scores ? scores.slice() : [3, 0], method
     });
     hof.challenges = hof.challenges.slice(0, 40);
@@ -171,6 +171,7 @@
   }
 
   function updateBelt(belt, winnerName, loserName, arm, contextLabel) {
+    if (LEGACY_CHALLENGE.test(String(contextLabel || '')) || EXHIBITION_RX.test(String(contextLabel || ''))) return belt;
     const prev = belt && belt.holder ? belt : null;
     const norm = (s) => (root.AElo ? root.AElo.normName(s) : String(s || '').toLowerCase());
     if (prev && norm(prev.holder) === norm(winnerName)) {
@@ -234,7 +235,104 @@
     </div>`;
   }
 
+  const LEGACY_CHALLENGE = /desaf[ií]o por el t[ií]tulo vs/i;
+  const EXHIBITION_RX = /^superpelea de exhibici[oó]n vs/i;
+  const EXHIBITION_LABEL = 'Superpelea de exhibición vs 🔒 Alba (no vale título)';
+  const normBelt = (s) => String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim();
+
+  function isChallengeEntry(x) {
+    if (!x || typeof x !== 'object') return false;
+    if (x.isAlbaChallenge || x.exhibition) return true;
+    return [x.lastContext, x.context, x.reason, x.edition, x.format, x.label].some((v) =>
+      LEGACY_CHALLENGE.test(String(v || '')) || EXHIBITION_RX.test(String(v || '')));
+  }
+
+  // El cinturón depende exclusivamente de los ganadores de torneos completos.
+  function migrateExhibitionBelt(st) {
+    const hof = st.hof || { history: [], players: {}, challenges: [] };
+    st.hof = hof;
+    const history = Array.isArray(hof.history) ? hof.history : [];
+    const challenges = Array.isArray(hof.challenges) ? hof.challenges : [];
+    const fights = Array.isArray(st.fights) ? st.fights : [];
+    const belt = st.reigningBelt;
+    const records = st.records || emptyRecords();
+    const t = st.tourney;
+    const beltBad = isChallengeEntry(belt) || !!(belt && Array.isArray(belt.history) && belt.history.some(isChallengeEntry));
+    const recordBad = isChallengeEntry(records.maxBeltDefenses);
+    const legacyChallenges = challenges.filter((c) => c && !c.exhibition);
+    const legacyFights = fights.filter((f) => f && LEGACY_CHALLENGE.test(String(f.context || '')));
+    const badHistory = history.filter(isChallengeEntry);
+    const legacyTour = !!(t && t.albaChallenge && !t.albaChallenge.exhibition);
+    const result = { changed: false, fights: [], profiles: [] };
+    if (!beltBad && !recordBad && !legacyChallenges.length && !legacyFights.length && !badHistory.length && !legacyTour) return result;
+
+    result.changed = true;
+    const tournaments = history.filter((h) => h && !isChallengeEntry(h) && h.champion);
+
+    // Una superpelea que hubiera quedado como edición del HOF deja de contar como título.
+    badHistory.forEach((h) => {
+      const dec = (name, field) => {
+        if (!name) return;
+        const p = hof.players && hof.players[normBelt(name)];
+        if (p && (p[field] || 0) > 0) p[field] -= 1;
+        if (field === 'titles') (st.profiles || []).forEach((pr) => {
+          if (pr.career && normBelt(pr.name) === normBelt(name) && (pr.career.titles || 0) > 0) {
+            pr.career.titles -= 1;
+            result.profiles.push(pr);
+          }
+        });
+      };
+      dec(h.champion, 'titles'); dec(h.runnerUp, 'silver'); dec(h.third, 'bronze');
+    });
+    if (badHistory.length) hof.history = tournaments.slice();
+
+    // hof.history guarda primero el torneo más reciente.
+    const ordered = tournaments.slice().reverse().sort((a, b) => (+a.ts || 0) - (+b.ts || 0));
+    if (t && t.done && t.champion && t.names && !ordered.some((h) => h.id === t.id)) {
+      ordered.push({
+        id: t.id, ts: (t.albaChallenge && t.albaChallenge.ts) || Date.now(),
+        edition: t.edition || 'Edición', arm: t.arm,
+        champion: t.names[t.champion], runnerUp: t.runnerUp ? (t.names[t.runnerUp] || '') : ''
+      });
+    }
+
+    let rebuilt = null, best = null;
+    ordered.forEach((h) => {
+      const ts = +h.ts || Date.now();
+      if (rebuilt && normBelt(rebuilt.holder) === normBelt(h.champion)) {
+        rebuilt = {
+          holder: h.champion, defenses: rebuilt.defenses + 1, arm: h.arm || 'D',
+          sinceTs: rebuilt.sinceTs, lastDefenseTs: ts,
+          lastVictim: h.runnerUp || '', lastContext: h.edition || 'Defensa del cinturón'
+        };
+      } else {
+        rebuilt = {
+          holder: h.champion, defenses: 0, arm: h.arm || 'D',
+          sinceTs: ts, lastDefenseTs: ts,
+          lastVictim: h.runnerUp || '', lastContext: h.edition || 'Nuevo campeón'
+        };
+      }
+      if (rebuilt.defenses > 0 && (!best || rebuilt.defenses > best.defenses)) {
+        best = { defenses: rebuilt.defenses, by: rebuilt.holder, arm: rebuilt.arm || 'D', ts };
+      }
+    });
+
+    st.reigningBelt = rebuilt;
+    st.records = Object.assign(emptyRecords(), records, { maxBeltDefenses: best });
+
+    hof.challenges = challenges.map((c) => c ? Object.assign(c, { exhibition: true }) : c);
+    if (t && t.albaChallenge) t.albaChallenge.exhibition = true;
+    legacyFights.forEach((f) => {
+      f.context = EXHIBITION_LABEL;
+      f.isAlbaChallenge = true;
+      f.exhibition = true;
+      result.fights.push(f);
+    });
+    return result;
+  }
+
   return {
+    migrateExhibitionBelt, isChallengeEntry,
     emptyRecords, updateRecords, renderRecordsHTML,
     matchStats, recordTournament, recordAlbaChallenge, updateBelt, updateH2H, getH2H, renderBeltCard
   };

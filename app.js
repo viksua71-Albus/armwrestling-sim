@@ -120,6 +120,12 @@
       state.medSusp = medSusp && typeof medSusp === 'object' ? medSusp : {};
       state.countdown = countdown || null;
       state.nextEdition = Number(nextEd) >= 1 ? Number(nextEd) : ((state.hof.history ? state.hof.history.length : 0) + 1);
+      const migration = HOF.migrateExhibitionBelt(state);
+      if (migration.changed) {
+        await saveMetaAll();
+        await Promise.all(migration.fights.map((f) => DB.put('fights', f)));
+        await Promise.all(migration.profiles.map((p) => saveProfile(p)));
+      }
     } catch (e) {
       console.error('Error cargando IndexedDB:', e);
     }
@@ -287,8 +293,8 @@
   async function commitMatchOutcome(res, profA, profB, opts) {
     opts = opts || {};
     const s = res.summary;
-    const isTourney = !!opts.tourneyMatchId;
     const isAlba = !!opts.isAlbaChallenge;
+    const isTourney = !!opts.tourneyMatchId && !isAlba;
 
     // Actualizar carreras y bajas médicas permanentes en tiempo real
     CAR.applyMatchToProfile(profA, res, 0, state.medSusp);
@@ -311,7 +317,8 @@
       scores: s.scores.slice(),
       method: s.method,
       arm: s.arm,
-      context: opts.context || 'Combate individual'
+      context: isAlba ? ('Superpelea de exhibición vs 🔒 ' + profB.name + ' (no vale título)') : (opts.context || 'Combate individual'),
+      ...(isAlba ? { isAlbaChallenge: true, exhibition: true } : {})
     };
     state.fights.unshift(fightRec);
     await DB.put('fights', fightRec);
@@ -338,17 +345,15 @@
       }
     }
 
-    // Si es desafío contra 🔒 Alba
+    // Superpelea de exhibición contra 🔒 Alba: no modifica cinturón, títulos ni defensas.
     if (isAlba && state.tourney) {
       const winnerName = s.winnerName;
-      const loserName = s.loserName;
       HOF.recordAlbaChallenge(state.hof, profA.name, profB.name, winnerName, s.arm, s.scores, s.method);
-      state.reigningBelt = HOF.updateBelt(state.reigningBelt, winnerName, loserName, s.arm, 'Desafío por el título vs 🔒 Alba');
-      state.tourney.albaChallenge = { winnerName, scores: s.scores.slice(), method: s.method, ts: Date.now() };
+      state.tourney.albaChallenge = { winnerName, scores: s.scores.slice(), method: s.method, ts: Date.now(), exhibition: true };
     }
 
-    state.records = HOF.updateRecords(state.records, { res, profiles: [profA, profB], belt: state.reigningBelt });
-    state.lastResult = { res, profA, profB, context: opts.context || 'Pulso oficial' };
+    state.records = HOF.updateRecords(state.records, { res, profiles: [profA, profB], belt: isAlba ? null : state.reigningBelt });
+    state.lastResult = { res, profA, profB, context: isAlba ? fightRec.context : (opts.context || 'Pulso oficial') };
     await saveMetaAll();
   }
 
@@ -1134,11 +1139,12 @@
       if (alba && !champIsAlba) {
         postHtml += `<div class="alba-card">
           <div>
-            <div class="chronicle-kicker">🔥 SUPERCOMBATE POR EL TÍTULO · AL MEJOR DE 5 RONDAS (${esc(armLabel)})</div>
+            <div class="chronicle-kicker">⭐ SUPERPELEA DE EXHIBICIÓN VS 🔒 ALBA · AL MEJOR DE 5 RONDAS (${esc(armLabel)}) · NO VALE TÍTULO</div>
             <h3 style="margin:4px 0 2px">${esc(champName)} vs 🔒 ${esc(alba.name)}</h3>
-            ${t.albaChallenge ? `<div class="muted">Último desafío: ganó <b>${esc(t.albaChallenge.winnerName)}</b> (${t.albaChallenge.scores.join('-')} · ${esc(t.albaChallenge.method)})</div>` : '<div class="muted">El campeón del torneo puede retar a 🔒 Alba en un supermatch oficial a 5 rondas.</div>'}
+            ${t.albaChallenge ? '<div class="muted">Última superpelea de exhibición: ganó <b>' + esc(t.albaChallenge.winnerName) + '</b> (' + t.albaChallenge.scores.join('-') + ' · ' + esc(t.albaChallenge.method) + ')</div>' : ''}
+            <div class="muted">No se juega el cinturón: no da ni quita el título ni cuenta como defensa. Sí cuenta para historial, récord, H2H y ELO.</div>
           </div>
-          <button id="btn-challenge-alba" class="btn primary" type="button">🔥 Retar al campeón contra 🔒 ${esc(alba.name)}</button>
+          <button id="btn-challenge-alba" class="btn primary" type="button">⭐ Superpelea de exhibición vs 🔒 ${esc(alba.name)}</button>
         </div>`;
       }
 
@@ -1517,7 +1523,7 @@
     $('#hof-alba-wrap').innerHTML = !ch.length
       ? '<div class="muted">Sin desafíos contra 🔒 Alba registrados todavía.</div>'
       : `<table class="data-table">
-          <thead><tr><th>Aspirante</th><th>Defensor</th><th>Brazo</th><th>Resultado</th><th>Ganador</th></tr></thead>
+          <thead><tr><th>Campeón del torneo</th><th>Rival de exhibición</th><th>Brazo</th><th>Resultado</th><th>Ganador</th></tr></thead>
           <tbody>
             ${ch.map((c) => `<tr>
               <td>${esc(c.challenger)}</td>
@@ -1945,7 +1951,7 @@
           arm: state.tourney.arm === 'A' ? 'D' : state.tourney.arm,
           bestOf: 5,
           isAlbaChallenge: true,
-          context: `Desafío por el título vs 🔒 ${alba.name}`,
+          context: `Superpelea de exhibición vs 🔒 ${alba.name} (no vale título)`,
           forceFaceOff: true
         });
         return;

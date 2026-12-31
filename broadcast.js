@@ -79,6 +79,7 @@
       runnerUp: t.runnerUp ? (t.names[t.runnerUp] || '—') : '—',
       third: t.third ? (t.names[t.third] || '—') : '—',
       hadReset: !!(t.gfReset && t.gfReset.active && t.gfReset.done),
+      exhibitionWinner: t.albaChallenge ? t.albaChallenge.winnerName : '',
       strapMatches,
       totalFouls,
       fastest,
@@ -100,7 +101,7 @@
       </div>
       <p class="chronicle-lead">
         Tras <b>${c.totalMatches} pulsos oficiales</b> en formato <b>${esc(c.formatLabel)}</b> con ${c.participants} competidores,
-        <b>${esc(c.champion)}</b> se coronó campeón por delante de <b>${esc(c.runnerUp)}</b> (🥈 Plata)${c.third && c.third !== '—' ? ` y <b>${esc(c.third)}</b> (🥉 Bronce)` : ''}.${c.hadReset ? ' La Gran Final llegó a un épico <b>desempate (Bracket Reset)</b> desde la repesca.' : ''}
+        <b>${esc(c.champion)}</b> se coronó campeón por delante de <b>${esc(c.runnerUp)}</b> (🥈 Plata)${c.third && c.third !== '—' ? ` y <b>${esc(c.third)}</b> (🥉 Bronce)` : ''}.${c.hadReset ? ' La Gran Final llegó a un épico <b>desempate (Bracket Reset)</b> desde la repesca.' : ''}${c.exhibitionWinner ? ' En la superpelea de exhibición (no vale título), ganó <b>' + esc(c.exhibitionWinner) + '</b>. El campeón del torneo no cambia.' : ''}
       </p>
       <div class="chronicle-grid">
         ${c.strongest ? `<div class="ch-stat"><span>💥 Máximo pico de tracción</span><b>${c.strongest.kg} kg · ${esc(c.strongest.by)}</b></div>` : ''}
