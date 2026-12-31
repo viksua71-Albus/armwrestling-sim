@@ -17,6 +17,7 @@
     const fNorm = profile && root.ASim ? root.ASim.normalize(profile) : null;
     const curDmg = profile && root.ACareer ? root.ACareer.currentDamage(profile.career) : 0;
     const chDmg = profile && profile.career ? (Number(profile.career.chronic) || 0) : 0;
+    const curElbow = profile && root.ACareer && root.ACareer.currentElbowLoad ? root.ACareer.currentElbowLoad(profile.career) : 0;
     const armStats = root.ACareer ? root.ACareer.getArmStats(profile || { name }, fights) : { D: { w: 0, l: 0 }, I: { w: 0, l: 0 } };
 
     const rivals = [];
@@ -54,11 +55,13 @@
         <div class="stat-pill"><span>💪 Balance Brazo Derecho</span><b>${armStats.D.w} V - ${armStats.D.l} D</b></div>
         <div class="stat-pill"><span>💪 Balance Brazo Izquierdo</span><b>${armStats.I.w} V - ${armStats.I.l} D</b></div>
         <div class="stat-pill"><span>🩹 Daño actual (tiempo real)</span><b id="prof-cur-dmg">${curDmg.toFixed(1)}% <span class="muted">(crónico ${chDmg.toFixed(1)}%)</span></b></div>
+        <div class="stat-pill"><span>🦾 Carga crónica de codo (tiempo real)</span><b id="prof-elbow-load">${curElbow.toFixed(1)}% <span class="muted">${curElbow >= 55 ? '⚠️ riesgo tendón' : curElbow >= 25 ? 'desgaste activo' : 'óptimo'}</span></b></div>
       </div>
 
       ${fNorm ? `
         <div class="prof-grid">
           <div class="stat-pill"><span>Altura / Peso</span><b>${fNorm.height} cm · ${fNorm.weight} kg</b></div>
+          <div class="stat-pill"><span>⚖️ Pesaje báscula</span><b id="prof-weighin">${fNorm.weighInKg} kg ${fNorm.weightCutKg > 0 ? `<span class="muted">(corte -${fNorm.weightCutKg} kg)</span>` : '<span class="muted">(sin corte)</span>'}</b></div>
           <div class="stat-pill"><span>Antebrazo</span><b>${fNorm.forearmCm} cm</b></div>
           <div class="stat-pill"><span>Bíceps</span><b>${fNorm.bicepCm} cm</b></div>
           <div class="stat-pill"><span>Muñeca</span><b>${fNorm.wristCm} cm</b></div>

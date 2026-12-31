@@ -25,7 +25,7 @@ try:
         pg.on('console', lambda m: errors.append(m.text) if m.type == 'error' else None)
         pg.goto(url); pg.wait_for_timeout(1200)
 
-        check(pg.inner_text('.ver').lower().startswith('v2.0'), 'badge v2.0+ visible')
+        check(pg.inner_text('.ver').lower().startswith('v2.'), 'badge v2.0+ visible')
 
         # 1) Verificación del motor v2.0 (220 Supermatches Bo5)
         eng = pg.evaluate("""() => {

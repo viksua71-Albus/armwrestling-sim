@@ -591,3 +591,29 @@ dialog.modal::backdrop { background: rgba(5, 7, 11, 0.78); backdrop-filter: blur
   background:linear-gradient(90deg,transparent,rgba(230,57,70,.9) 25%,rgba(255,216,107,.95) 50%,rgba(230,57,70,.9) 75%,transparent) bottom / 100% 2px no-repeat,
              linear-gradient(180deg,rgba(11,13,18,0) 0%,var(--bg) 100%);
   filter:drop-shadow(0 0 6px rgba(255,140,60,.5))}
+
+
+/* ======================= v2.1: Fuerza 3D, Codo en Pad y Posición de rotura ======================= */
+.vec3d-hud{margin:10px 0 8px;padding:10px 12px;border-radius:12px;background:rgba(15,23,42,.82);border:1px solid rgba(148,163,184,.18)}
+.vec3d-head{display:flex;justify-content:space-between;align-items:center;font-size:12px;margin-bottom:8px;gap:8px}
+.vec3d-head b{color:#eab308;letter-spacing:.06em;font-size:11.5px}
+.v3-name.red{color:#f87171;font-weight:700}.v3-name.blue{color:#38bdf8;font-weight:700}
+.vec3d-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}
+.vec3d-row{display:flex;align-items:center;gap:6px;background:rgba(2,6,23,.55);padding:6px 8px;border-radius:8px;border:1px solid rgba(148,163,184,.12)}
+.v3-a,.v3-b{font-size:12px;font-weight:800;min-width:26px;text-align:center}
+.v3-a{color:#fca5a5}.v3-b{color:#7dd3fc}
+.v3-a.win{color:#ef4444;text-shadow:0 0 8px rgba(239,68,68,.55)}
+.v3-b.win{color:#38bdf8;text-shadow:0 0 8px rgba(56,189,248,.55)}
+.v3-mid{flex:1;min-width:0}
+.v3-lbl{font-size:11px;color:#cbd5e1;text-align:center;margin-bottom:4px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.v3-track{height:7px;border-radius:999px;background:#0284c7;overflow:hidden}
+.v3-fill-a{height:100%;background:#dc2626;transition:width .18s ease}
+.elbow-pad-row{display:flex;justify-content:space-between;gap:10px;margin-top:8px;flex-wrap:wrap}
+.elbow-pad-chip{font-size:11.5px;padding:4px 9px;border-radius:999px;background:rgba(30,41,59,.8);border:1px solid rgba(148,163,184,.2);color:#e2e8f0}
+.elbow-pad-chip.red{border-color:rgba(239,68,68,.4)}.elbow-pad-chip.blue{border-color:rgba(56,189,248,.4)}
+.elbow-pad-chip.warn{background:rgba(120,53,15,.65);border-color:#f59e0b;color:#fde68a}
+.ref-review-banner.armbreak{background:linear-gradient(90deg,rgba(127,29,29,.95),rgba(185,28,28,.9));border:1px solid #f87171;color:#fef2f2;font-weight:800}
+.vec3d-summary-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin-top:10px}
+.text-danger{color:#f87171}.text-warn{color:#fbbf24}
+
+.arm-balance-bar{grid-template-columns:repeat(4,minmax(0,1fr))!important}

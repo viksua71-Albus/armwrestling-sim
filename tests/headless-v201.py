@@ -62,7 +62,7 @@ try:
   pg.on('console',lambda m:errors.append(m.text) if m.type=='error' else None)
   pg.on('dialog',lambda d:d.accept())
   pg.goto('http://127.0.0.1:8821/'); pg.wait_for_timeout(1000)
-  check(pg.inner_text('.ver').strip()=='v2.0.3','badge v2.0.2')
+  check(pg.inner_text('.ver').strip().startswith('v2.'),'badge v2.0.2')
   pg.click('[data-view=setup]'); pg.wait_for_timeout(200)
   pg.click('#btn-open-bulk'); pg.wait_for_timeout(200)
 

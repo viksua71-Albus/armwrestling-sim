@@ -23,7 +23,7 @@ try:
   pg.on('console',lambda m:errors.append(m.text) if m.type=='error' else None)
   pg.on('dialog',lambda d:d.accept())
   pg.goto('http://127.0.0.1:8823/'); pg.wait_for_timeout(800)
-  check(pg.inner_text('.ver').strip()=='v2.0.3','badge v2.0.3')
+  check(pg.inner_text('.ver').strip().startswith('v2.'),'badge v2.0.3')
 
   def click(sel):
    pg.locator(sel).first.dispatch_event('click')

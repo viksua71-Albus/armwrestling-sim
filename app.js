@@ -63,7 +63,9 @@
     return state.profiles.find((p) => CAR.normName(p.name) === k) || null;
   }
   function getAlbaProfile() {
-    return state.profiles.find((p) => p.protected || CAR.isProtectedName(p.name)) || null;
+    return state.profiles.find((p) => /\balba\b/i.test(String(p.name || '')))
+      || state.profiles.find((p) => p.protected || CAR.isProtectedName(p.name))
+      || null;
   }
   function sortedProfiles() {
     return state.profiles.slice().sort((a, b) => {
@@ -180,6 +182,7 @@
       age: +$('#f-age').value,
       height: +$('#f-height').value,
       weight: +$('#f-weight').value,
+      weighInKg: ($('#f-weighin') && $('#f-weighin').value !== '') ? +$('#f-weighin').value : undefined,
       bodyFat: +$('#f-bf').value,
       grip: +$('#f-grip').value,
       tendon: +$('#f-tendon').value,
@@ -197,6 +200,7 @@
       <span>Mano: <b>${f.handCm} cm</b></span>
       <span>Estilo natural: <b>${st.icon} ${st.label}</b></span>
       <span>Cat.: <b>${esc(f.weightClass)}</b></span>
+      <span>⚖️ Pesaje: <b>${f.weighInKg} kg${f.weightCutKg > 0 ? ` (-${f.weightCutKg} kg)` : ''}</b></span>
     `;
   }
 
@@ -260,6 +264,7 @@
     $('#f-age').value = 29;
     $('#f-height').value = 180;
     $('#f-weight').value = 85;
+    if ($('#f-weighin')) $('#f-weighin').value = '';
     $('#f-bf').value = 17;
     $('#f-dom').value = 'D';
     $('#f-grip').value = 6;
@@ -279,6 +284,7 @@
     $('#f-age').value = p.age || 29;
     $('#f-height').value = p.height || 180;
     $('#f-weight').value = p.weight || 85;
+    if ($('#f-weighin')) $('#f-weighin').value = p.weighInKg != null ? p.weighInKg : '';
     $('#f-bf').value = p.bodyFat != null ? p.bodyFat : 17;
     $('#f-dom').value = p.domArm || p.dom || 'D';
     $('#f-grip').value = p.grip != null ? p.grip : 6;
@@ -458,6 +464,9 @@
           handCtrl: st.handCtrl != null ? st.handCtrl : 0, cracked: st.cracked != null ? st.cracked : null, muscles: st.muscles || null, pump: st.pump || null, foulType: st.foulType || null, fouls: st.fouls || null,
           setup: st.setup || r.setup || null, shoulderCommit: st.shoulderCommit != null ? st.shoulderCommit : -1,
           armBreakRisk: st.armBreakRisk || [0, 0], dangerBy: st.dangerBy != null ? st.dangerBy : -1,
+          elbowPos: st.elbowPos || [0, 0],
+          vec3D: st.vec3D || null,
+          humerusFracture: !!st.humerusFracture,
           freshness: st.freshness || r.freshnessStart || [100, 100], bleedingBy: st.bleedingBy != null ? st.bleedingBy : (r.bleedingBy != null ? r.bleedingBy : -1),
           fingers: st.fingers || [100, 100], riser: st.riser != null ? st.riser : 0,
           tendonStrain: st.tendonStrain || [0, 0], stickyPoint: st.stickyPoint != null ? st.stickyPoint : -1, autoPin: !!st.autoPin,
@@ -756,6 +765,49 @@
       }
     }
 
+    // v2.1: HUD de Fuerza en 3D (Lateral / Atrás / Subida) y Desplazamiento del Codo en el Pad
+    const v3El = $('#vec3d-hud');
+    if (v3El) {
+      const v3 = cur.vec3D || [
+        { side: Math.round(res.fighters[0].sidePressure || 50), back: Math.round(res.fighters[0].backPressure || 50), rise: Math.round(res.fighters[0].rise || 50) },
+        { side: Math.round(res.fighters[1].sidePressure || 50), back: Math.round(res.fighters[1].backPressure || 50), rise: Math.round(res.fighters[1].rise || 50) }
+      ];
+      const ep = cur.elbowPos || [0, 0];
+      const epLbl = (v) => {
+        const n = Math.round(v || 0);
+        const pos = n >= 25 ? 'Adelante (+palanca)' : n <= -25 ? 'Atrás (estira rival)' : 'Centro';
+        const warn = Math.abs(n) >= 80 ? ' ⚠️ BORDE' : '';
+        return `${pos} (${n > 0 ? '+' : ''}${n}%)${warn}`;
+      };
+      const vRow = (ico, lbl, aVal, bVal) => {
+        const sum = Math.max(1, aVal + bVal);
+        const aPct = Math.round((aVal / sum) * 100);
+        return `<div class="vec3d-row">
+          <span class="v3-a ${aVal > bVal + 4 ? 'win' : ''}">${Math.round(aVal)}</span>
+          <div class="v3-mid">
+            <div class="v3-lbl">${ico} ${lbl}</div>
+            <div class="v3-track"><div class="v3-fill-a" style="width:${aPct}%"></div></div>
+          </div>
+          <span class="v3-b ${bVal > aVal + 4 ? 'win' : ''}">${Math.round(bVal)}</span>
+        </div>`;
+      };
+      v3El.innerHTML = `
+        <div class="vec3d-head">
+          <span class="v3-name red">🔴 ${esc(profA.name)}</span>
+          <b>🧭 FUERZA EN 3D · VECTORES EN MESA</b>
+          <span class="v3-name blue">${esc(profB.name)} 🔵</span>
+        </div>
+        <div class="vec3d-grid">
+          ${vRow('↔️', 'Presión lateral (Side)', v3[0].side, v3[1].side)}
+          ${vRow('⬅️', 'Presión atrás (Back)', v3[0].back, v3[1].back)}
+          ${vRow('⬆️', 'Subida (Rise)', v3[0].rise, v3[1].rise)}
+        </div>
+        <div class="elbow-pad-row">
+          <span class="elbow-pad-chip red ${Math.abs(ep[0] || 0) >= 80 ? 'warn' : ''}">📍 Codo A: <b>${epLbl(ep[0])}</b></span>
+          <span class="elbow-pad-chip blue ${Math.abs(ep[1] || 0) >= 80 ? 'warn' : ''}">📍 Codo B: <b>${epLbl(ep[1])}</b></span>
+        </div>`;
+    }
+
     // v1.6: Control de Muñeca + reservas musculares + revisión arbitral
     const hcBar = $('#hand-ctrl-bar');
     if (hcBar) {
@@ -813,6 +865,8 @@
       else if (cur.kind === 'foul_loss' && cur.autoPin) { rvBar.className = 'ref-review-banner autopin'; rvBar.textContent = `⚠️ FALTA EN POSICIÓN PERDEDORA → PIN AUTOMÁTICO · Ronda para ${esc(cur.pinWinner === 0 ? profA.name : profB.name)}`; }
       else if (cur.kind === 'sticky_point' || cur.stickyPoint >= 0) { const sn = (cur.stickyPoint === 0 ? profA.name : profB.name); rvBar.className = 'ref-review-banner sticky'; rvBar.textContent = `🧱 STICKY POINT · ${esc(sn)} frena el estallido inicial a centímetros del pad`; }
       else if (cur.sweatSlip) { rvBar.className = 'ref-review-banner sweat'; rvBar.textContent = cur.sweatSlipStrap ? '💧 RESBALÓN POR SUDOR → CORREA OBLIGATORIA · El árbitro ata las muñecas' : '💧 RESBALÓN INVOLUNTARIO POR SUDOR · Tiza y reinicio arbitral'; }
+      else if (cur.humerusFracture) { rvBar.className = 'ref-review-banner armbreak'; rvBar.textContent = '🦴 ¡FRACTURA ESPIRAL DE HÚMERO! · El árbitro detiene el combate de inmediato (baja larga)'; }
+      else if (cur.armBreakRisk && (cur.armBreakRisk[0] >= 58 || cur.armBreakRisk[1] >= 58)) { const di = cur.armBreakRisk[0] >= cur.armBreakRisk[1] ? 0 : 1; rvBar.className = 'ref-review-banner armbreak'; rvBar.textContent = `🦴 ¡CUIDADO BRAZO! · ${esc(di === 0 ? profA.name : profB.name)} en posición de rotura (${Math.round(cur.armBreakRisk[di])}%)`; }
       else if (cur.readCounter) { const readerName = cur.readCounter.reader === 0 ? profA.name : profB.name; rvBar.className = 'ref-review-banner read'; rvBar.textContent = `👁️ TÉCNICA LEÍDA · ${esc(readerName)} anticipa ${esc(cur.readCounter.targetStyle)} (contra activa)`; }
       else rvBar.className = 'ref-review-banner hidden';
     }
@@ -834,6 +888,7 @@
       shoulderCommit: cur.shoulderCommit != null ? cur.shoulderCommit : -1,
       armBreakRisk: cur.armBreakRisk || [0, 0],
       dangerBy: cur.dangerBy != null ? cur.dangerBy : -1,
+      elbowPos: cur.elbowPos || [0, 0],
       bodyPos: cur.bodyPos || [78, 78],
       stances: cur.stances || (curRoundObj && curRoundObj.stances) || ['leg_hook', 'leg_hook'],
       replaySpeed: rp ? rp.label : null
@@ -953,6 +1008,8 @@
           <div class="stat-pill"><span>Resistencia final</span><b>${m.staminaEnd}%</b></div>
           <div class="stat-pill"><span>Faltas de codo</span><b>${m.fouls}</b></div>
           <div class="stat-pill"><span>Índice de estrés</span><b>${m.overallStress}/100</b></div>
+          <div class="stat-pill"><span>⚖️ Pesaje / corte</span><b>${m.weighInKg != null ? m.weighInKg : res.fighters[i].weighInKg} kg ${m.weightCutKg > 0 ? `(-${m.weightCutKg} kg)` : ''}</b></div>
+          <div class="stat-pill"><span>🦾 Carga codo (+combate)</span><b>+${(m.elbowLoadGain || 0).toFixed(1)}%</b></div>
         </div>
         ${m.injuries.length ? `<ul class="recent-list" style="margin-top:10px">${m.injuries.map((inj) => `<li><span class="badge ${inj.level === 'grave' ? 'danger' : 'warn'}">${esc(inj.zone)}</span> ${esc(inj.text)}</li>`).join('')}</ul>` : '<p class="muted" style="margin:10px 0 0">Sin lesiones agudas registradas.</p>'}
       </div>`;
@@ -967,7 +1024,10 @@
             <span class="badge gold">🏆 ${esc(s.winnerName)} (${s.scores[0]}-${s.scores[1]} · ${esc(s.method)})</span>
           </div>
         </div>
-        <div class="muted">Duración total en mesa: <b>${s.durationSec} s</b> · Correas atadas: <b>${s.strapCount}</b> · Faltas totales: <b>${s.totalFouls}</b> · Salidas en falso: <b>${s.falseStartCount || 0}</b></div>
+        <div class="muted">Duración total en mesa: <b>${s.durationSec} s</b> · Correas atadas: <b>${s.strapCount}</b> · Faltas totales: <b>${s.totalFouls}</b> · Salidas en falso: <b>${s.falseStartCount || 0}</b>${s.elbowShiftEvents ? ` · 📍 Ajustes codo: <b>${s.elbowShiftEvents}</b>` : ''}${s.armBreakWarnings ? ` · 🦴 Avisos brazo: <b>${s.armBreakWarnings}</b>` : ''}${s.humerusFractureBy >= 0 ? ` · <b style="color:#f87171">🦴 FRACTURA DE HÚMERO (${esc(res.fighters[s.humerusFractureBy].name)})</b>` : ''}</div>
+        ${s.vec3D ? `<div class="vec3d-summary-grid" id="summary-vec3d">
+          ${[0, 1].map((i) => `<div class="stat-pill"><span>🧭 Vectores 3D · ${esc(res.fighters[i].name)}</span><b>Lat ${s.vec3D.avg[i].side} (pico ${s.vec3D.peak[i].side}) · Atrás ${s.vec3D.avg[i].back} · Subida ${s.vec3D.avg[i].rise}</b></div>`).join('')}
+        </div>` : ''}
         ${(s.maneuvers && s.maneuvers.length) ? `<div class="man-pills" style="margin-top:8px">${s.maneuvers.map((m) => `<span class="badge gold">${m.icon} ${esc(m.label)} · ${esc(m.byName)} (R${m.round})</span>`).join('')}</div>` : ''}
         <div class="man-pills" id="summary-waf-detail" style="margin-top:8px">${[0, 1].map((i) => { const ft = s.medical[i].foulTypes || {}; const parts = Object.keys(ft).filter((k) => ft[k] > 0).map((k) => `${SIM.FOUL_TYPES[k].label} ×${ft[k]}`); const me = s.medical[i].musclesEnd; const fgE = s.medical[i].fingersEnd; const tsE = s.medical[i].tendonStrainEnd; return `<span class="badge ${i === 0 ? 'danger' : 'blue'}">${esc(res.fighters[i].name)} · Faltas WAF: ${parts.length ? esc(parts.join(', ')) : 'ninguna'}${me ? ` · Agarre ${me.grip}% / Muñeca ${me.wrist}% / Bíceps ${me.bicep}%` : ''}${fgE != null ? ` · ✋ Dedos ${fgE}%` : ''}${tsE != null ? ` · ⚡ Tendón ${tsE}%` : ''}${s.medical[i].forearmPump ? ' · 🔥 Forearm Pump' : ''}</span>`; }).join('')}<span class="badge">⚡ Running Foul: ${s.runningFoul ? `ON (${s.runningFoulCount || 0})` : 'OFF'}</span>${s.stickyPointCount ? `<span class="badge gold">🧱 Sticky Points: ${s.stickyPointCount}</span>` : ''}${s.losingFoulAutoPins ? `<span class="badge danger">⚠️ Pin automático por falta: ${s.losingFoulAutoPins}</span>` : ''}${res.rounds.filter((rd) => (rd.attempts || []).some((a) => a.review)).map((rd) => `<span class="badge warn">📺 R${rd.round}: ${(rd.attempts || []).filter((a) => a.review).map((a) => esc(a.review.text)).join(' → ')}</span>`).join('')}${s.posLostEvents ? `<span class="badge warn">🦵 Pérdidas de posición: ${s.posLostEvents}</span>` : ''}${s.readCounterCount ? `<span class="badge blue">👁️ Lecturas tácticas: ${s.readCounterCount} (cambios IA: ${s.readAdaptSwitches || 0})</span>` : ''}${s.sweatSlipCount ? `<span class="badge">💧 Resbalones por sudor: ${s.sweatSlipCount}</span>` : ''}</div>
       </div>
@@ -989,19 +1049,22 @@
       return;
     }
     wrap.innerHTML = `<table class="data-table">
-      <thead><tr><th>Competidor</th><th>División WAF</th><th>ELO</th><th>Récord</th><th>Daño actual (tiempo real)</th><th>Fatiga</th><th>Estado médico (tiempo real)</th></tr></thead>
+      <thead><tr><th>Competidor</th><th>División WAF</th><th>⚖️ Pesaje</th><th>ELO</th><th>Récord</th><th>Daño actual (tiempo real)</th><th>🦾 Carga codo (tiempo real)</th><th>Fatiga</th><th>Estado médico (tiempo real)</th></tr></thead>
       <tbody>
         ${list.map((p) => {
           const f = SIM.normalize(p);
           const susp = CAR.getActiveSuspension(state.medSusp, p.name);
           const c = CAR.ensureCareer(p);
           const dmg = CAR.currentDamage(c);
+          const elb = CAR.currentElbowLoad ? CAR.currentElbowLoad(c) : 0;
           return `<tr>
             <td>${p.protected ? '🔒 ' : ''}<button type="button" class="link-fighter" data-profile-name="${esc(p.name)}">${esc(p.name)}</button></td>
             <td><span class="badge blue">${esc(f.weightClass)}</span></td>
+            <td><b>${f.weighInKg} kg</b> ${f.weightCutKg > 0 ? `<span class="muted">(-${f.weightCutKg})</span>` : ''}</td>
             <td><b>${ELO.getRating(state.elo, p.name)}</b></td>
             <td>${c.wins || 0}-${c.losses || 0} (racha ${c.streak || 0})</td>
             <td><b>${dmg.toFixed(1)}%</b> <span class="muted">(crón. ${(c.chronic || 0).toFixed(1)}%)</span></td>
+            <td><b class="${elb >= 55 ? 'text-danger' : elb >= 25 ? 'text-warn' : ''}">${elb.toFixed(1)}%</b></td>
             <td>${c.fatigue || 0}%</td>
             <td>${susp ? `<span class="badge danger">🏥 Baja ${susp.daysLeft} d (alta ${CAR.formatDateEs(susp.untilTs)})</span>` : '<span class="badge ok">✅ Apto</span>'}</td>
           </tr>`;
@@ -1704,7 +1767,8 @@
     $('#btn-reset').addEventListener('click', () => $('#dlg-reset').showModal());
 
     // Formulario de competidor
-    ['#f-sex', '#f-age', '#f-height', '#f-weight', '#f-bf', '#f-grip', '#f-tendon', '#f-exp', '#f-dom'].forEach((s) => {
+    ['#f-sex', '#f-age', '#f-height', '#f-weight', '#f-weighin', '#f-bf', '#f-grip', '#f-tendon', '#f-exp', '#f-dom'].forEach((s) => {
+      if (!$(s)) return;
       $(s).addEventListener('input', updateAnthroPreview);
       $(s).addEventListener('change', updateAnthroPreview);
     });
@@ -1719,6 +1783,7 @@
         age: +$('#f-age').value,
         height: +$('#f-height').value,
         weight: +$('#f-weight').value,
+        weighInKg: ($('#f-weighin') && $('#f-weighin').value !== '') ? +$('#f-weighin').value : undefined,
         bodyFat: +$('#f-bf').value,
         dom: $('#f-dom').value,
         domArm: $('#f-dom').value,

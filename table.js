@@ -98,8 +98,9 @@
     const shoulderCommit = st.shoulderCommit != null ? st.shoulderCommit : -1;
     const bodyPos = Array.isArray(st.bodyPos) ? st.bodyPos : [78, 78];
     const stances = Array.isArray(st.stances) ? st.stances : ['leg_hook', 'leg_hook'];
+    const elbowPos = Array.isArray(st.elbowPos) ? st.elbowPos : [0, 0];
     const armBreakRisk = st.armBreakRisk || [0, 0];
-    const dangerBy = st.dangerBy != null ? st.dangerBy : (armBreakRisk[0] >= 65 ? 0 : armBreakRisk[1] >= 65 ? 1 : -1);
+    const dangerBy = st.dangerBy != null ? st.dangerBy : (armBreakRisk[0] >= 58 ? 0 : armBreakRisk[1] >= 58 ? 1 : -1);
     const pinWinner = st.pinWinner != null ? st.pinWinner : (angle <= -88 ? 0 : angle >= 88 ? 1 : -1);
     const colA = athleteColors(st.fighterA, nameA);
     const colB = athleteColors(st.fighterB, nameB);
@@ -113,8 +114,12 @@
     const pinDrop = Math.pow(absN, 1.8) * 62; // desciende hasta tocar el pad a ±90°
     const hx = 460 + 130 * Math.sin(rad);
     const hy = 156 + pinDrop;
-    const exA = 426 + norm * 16, eyA = (foulBy === 0 ? 266 : 286);
-    const exB = 494 + norm * 16, eyB = (foulBy === 1 ? 266 : 286);
+    const epShiftA = clamp(Number(elbowPos[0]) || 0, -100, 100) * 0.08;
+    const epShiftB = clamp(Number(elbowPos[1]) || 0, -100, 100) * 0.08;
+    const exA = 426 + norm * 16 + epShiftA, eyA = (foulBy === 0 ? 266 : 286);
+    const exB = 494 + norm * 16 - epShiftB, eyB = (foulBy === 1 ? 266 : 286);
+    const epEdgeA = Math.abs(Number(elbowPos[0]) || 0) >= 80;
+    const epEdgeB = Math.abs(Number(elbowPos[1]) || 0) >= 80;
     const winDropA = clamp(-norm, 0, 1) * 34, winDropB = clamp(norm, 0, 1) * 34;
     const commitA = shoulderCommit === 0 ? 12 : 0;
     const commitB = shoulderCommit === 1 ? -12 : 0;
@@ -272,7 +277,9 @@
     const nxP = 460 + arcR * Math.cos(nrad), nyP = pivY + arcR * Math.sin(nrad);
     const arcColor = angle < -4 ? '#ef4444' : angle > 4 ? '#38bdf8' : '#eab308';
 
-    const dangerHtml = dangerBy >= 0 ? '<g class="arm-break-warn" transform="translate(' + (dangerBy === 0 ? 116 : 804) + ', 116)"><rect x="-102" y="-24" width="204" height="48" rx="10" fill="rgba(127,29,29,0.95)" stroke="#f97316" stroke-width="2.4" filter="url(#glowRed)"/><text x="0" y="-4" fill="#fef08a" font-size="11.5" font-weight="900" text-anchor="middle">⚠️ POSICIÓN DE PELIGRO</text><text x="0" y="13" fill="#fed7aa" font-size="10.5" font-weight="800" text-anchor="middle">(HÚMERO · ' + Math.round(armBreakRisk[dangerBy] || 75) + '%)</text></g>' : '';
+    const dangerHtml = (dangerBy >= 0 ? '<g class="arm-break-warn" transform="translate(' + (dangerBy === 0 ? 116 : 804) + ', 116)"><rect x="-108" y="-26" width="216" height="52" rx="10" fill="rgba(127,29,29,0.96)" stroke="#f97316" stroke-width="2.4" filter="url(#glowRed)"/><text x="0" y="-5" fill="#fef08a" font-size="12" font-weight="900" text-anchor="middle">🦴 ¡CUIDADO BRAZO!</text><text x="0" y="13" fill="#fed7aa" font-size="10.5" font-weight="800" text-anchor="middle">Torsión húmero · ' + Math.round(armBreakRisk[dangerBy] || 75) + '%</text></g>' : '') +
+      (epEdgeA ? '<circle cx="' + f1(exA) + '" cy="' + f1(eyA) + '" r="14" fill="none" stroke="#f59e0b" stroke-width="2.5" stroke-dasharray="4 3"/>' : '') +
+      (epEdgeB ? '<circle cx="' + f1(exB) + '" cy="' + f1(eyB) + '" r="14" fill="none" stroke="#f59e0b" stroke-width="2.5" stroke-dasharray="4 3"/>' : '');
     const foulTxt = foulBy >= 0 ? '<text class="foul-label" x="460" y="392" fill="#fcd34d" font-size="12" font-weight="900" text-anchor="middle">⚖️ ' + foulLabel(st.foulType) + ' · ' + (foulBy === 0 ? 'ROJO' : 'AZUL') + '</text>' : '';
     const strapTxt = strapped ? '<text x="460" y="392" fill="#fde047" font-size="12" font-weight="900" text-anchor="middle"' + (foulBy >= 0 ? ' opacity="0"' : '') + '>🪢 CORREA OFICIAL ATADA</text>' : '';
 

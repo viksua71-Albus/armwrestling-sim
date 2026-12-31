@@ -1,11 +1,11 @@
-/* Armwrestling Sim v2.0.3 — Service Worker */
-const CACHE = 'armwrestling-sim-v2.0.3';
+/* Armwrestling Sim v2.1 — Service Worker */
+const CACHE = 'armwrestling-sim-v2.1';
 const ASSETS = [
-  './', './index.html', './styles.css?v=2.0.3',
-  './db.js?v=2.0.3', './sim.js?v=2.0.3', './table.js?v=2.0.3', './faces.js?v=2.0.3',
-  './audio.js?v=2.0.3', './bulk.js?v=2.0.3', './countdown.js?v=2.0.3', './elo.js?v=2.0.3',
-  './career.js?v=2.0.3', './tourney.js?v=2.0.3', './hof.js?v=2.0.3', './profile.js?v=2.0.3',
-  './compare.js?v=2.0.3', './broadcast.js?v=2.0.3', './app.js?v=2.0.3', './banner.webp?v=2.0.3', './manifest.json', './icons/icon.svg'
+  './', './index.html', './styles.css?v=2.1',
+  './db.js?v=2.1', './sim.js?v=2.1', './table.js?v=2.1', './faces.js?v=2.1',
+  './audio.js?v=2.1', './bulk.js?v=2.1', './countdown.js?v=2.1', './elo.js?v=2.1',
+  './career.js?v=2.1', './tourney.js?v=2.1', './hof.js?v=2.1', './profile.js?v=2.1',
+  './compare.js?v=2.1', './broadcast.js?v=2.1', './app.js?v=2.1', './banner.webp?v=2.1', './manifest.json', './icons/icon.svg'
 ];
 self.addEventListener('install', (e) => {
   e.waitUntil(caches.open(CACHE).then((c) => c.addAll(ASSETS)).then(() => self.skipWaiting()));

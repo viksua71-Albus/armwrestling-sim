@@ -1,4 +1,4 @@
-# Armwrestling Sim v2.0.3
+# Armwrestling Sim v2.1
 
 Simulador web de pulsos profesionales (Armwrestling) para PC en español.
 
@@ -18,3 +18,11 @@ Simulador web de pulsos profesionales (Armwrestling) para PC en español.
 ## Corrección v2.0.3
 
 - El cinturón y el título pertenecen siempre al ganador del torneo. La superpelea contra 🔒 Alba es una exhibición: cuenta para historial, récord, H2H y ELO, pero no da ni quita cinturón, títulos ni defensas. Los datos anteriores se corrigen al cargar o importar.
+
+## Novedades v2.1
+
+- **🧭 Fuerza en 3D:** Presión lateral (*Side Pressure*), presión hacia atrás (*Back Pressure*) y subida (*Rise*) calculadas por separado con pesos distintos según técnica/maniobra (Hook, Toproll, Press, King's Move, Posting Toproll…). Ganar un vector puede compensar perder otro (por ejemplo, dominar presión atrás y subida vence a un especialista puro de presión lateral). Visible en el HUD en directo y en el parte médico.
+- **🦴 Posición de rotura de brazo:** Cuando el luchador que va perdiendo desalinea el hombro lejos de la mano y deja el codo por detrás bajo torsión (ligado a `🦵 Posición` y fatiga), el árbitro avisa con «¡Cuidado brazo!» y puede detener el combate (parada de seguridad). Si llega la fractura espiral de húmero (rara pero real), se registra en el parte médico con baja de larga duración (4–6 meses) integrada en las bajas médicas en tiempo real.
+- **📍 Desplazamiento del codo en el pad:** Desplazar el codo dentro de la almohadilla acorta la palanca propia o alarga la del rival cambiando el par efectivo; pasarse del borde provoca pérdida de apoyo y falta WAF de codo fuera del pad.
+- **⚖️ Pesaje y corte de peso:** Cada competidor tiene un peso en báscula frente al límite de su categoría WAF (auto-generado con valores razonables a partir del peso para mantener la carga masiva sin columnas extra, y editable opcionalmente). Los cortes de peso grandes penalizan agarre y resistencia y aumentan calambres y tensión de tendón (`⚡ Tendón`). Persistido en IndexedDB y JSON.
+- **🦾 Carga crónica de codo:** El desgaste tendinoso se acumula entre torneos y combates en la ficha y tabla de carrera, se actualiza en tiempo real bajando con los días de descanso y eleva el riesgo de epicondilitis/epitrocleitis y lesiones en futuros pulsos. Los perfiles previos migran a `0` y sobrevive al export/import JSON.

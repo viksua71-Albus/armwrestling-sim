@@ -1,4 +1,4 @@
-/* Armwrestling Sim v1.2 — Perfiles, protección de 🔒 Alba, daño actual en tiempo real (lastHealTs), balance D/I y bajas médicas permanentes. */
+/* Armwrestling Sim v2.1 — Perfiles, protección de 🔒 Alba y ALBUCHIS, pesaje, carga crónica de codo y daño actual en tiempo real, balance D/I y bajas médicas. */
 (function (root, factory) {
   if (typeof module === 'object' && module.exports) module.exports = factory(require('./sim.js'));
   else root.ACareer = factory(root.ASim);
@@ -6,7 +6,7 @@
   'use strict';
 
   const DAY_MS = 86400000;
-  const ALBA_RX = /\balba\b/i;
+  const ALBA_RX = /\b(alba|albuchis)\b/i;
   const normName = (s) => String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim();
 
   function isProtectedName(name) {
@@ -19,6 +19,7 @@
       wins: 0, losses: 0, pins: 0, strapWins: 0, dqLosses: 0,
       titles: 0, streak: 0, bestStreak: 0, fatigue: 0, lastFightTs: 0,
       damage: 0, chronic: 0, lastHealTs: ts,
+      elbowLoad: 0, lastElbowTs: ts,
       armStats: { D: { w: 0, l: 0 }, I: { w: 0, l: 0 } },
       injuries: []
     };
@@ -31,6 +32,8 @@
     if (!c.lastHealTs || !isFinite(+c.lastHealTs)) c.lastHealTs = ts;
     if (!isFinite(+c.damage)) c.damage = 0;
     if (!isFinite(+c.chronic)) c.chronic = 0;
+    if (!isFinite(+c.elbowLoad) || +c.elbowLoad < 0) c.elbowLoad = 0;
+    if (!c.lastElbowTs || !isFinite(+c.lastElbowTs)) c.lastElbowTs = c.lastHealTs || ts;
     if (!c.armStats || typeof c.armStats !== 'object') c.armStats = { D: { w: 0, l: 0 }, I: { w: 0, l: 0 } };
     if (!c.armStats.D) c.armStats.D = { w: 0, l: 0 };
     if (!c.armStats.I) c.armStats.I = { w: 0, l: 0 };
@@ -44,7 +47,7 @@
     const id = raw && raw.id ? String(raw.id) : ('p_' + Date.now().toString(36) + '_' + Math.random().toString(36).slice(2, 7));
     const prot = raw && raw.protected !== undefined ? !!raw.protected : isProtectedName(f.name);
     const p = {
-      id, name: f.name, sex: f.sex, height: f.height, weight: f.weight, age: f.age,
+      id, name: f.name, sex: f.sex, height: f.height, weight: f.weight, weighInKg: f.weighInKg, age: f.age,
       bodyFat: f.bodyFat, grip: f.grip, tendon: f.tendon, exp: f.exp, dom: f.dom, skin: f.skin,
       protected: prot,
       career: raw && raw.career ? raw.career : null
@@ -65,7 +68,19 @@
     return (cur - ch) < 0.05 ? Math.round(ch * 10) / 10 : Math.round(cur * 10) / 10;
   }
 
-  // Sincroniza el daño actual de toda la plantilla con el reloj real
+  // v2.1: Carga crónica de codo en tiempo real (baja gradualmente con los días de descanso, semivida ~18 días)
+  function currentElbowLoad(c, now) {
+    if (!c || typeof c !== 'object') return 0;
+    const t = now != null ? now : Date.now();
+    const load = Math.max(0, Math.min(100, Number(c.elbowLoad) || 0));
+    if (load <= 0.05) return 0;
+    const last = Number(c.lastElbowTs) || Number(c.lastHealTs) || t;
+    const elapsedDays = Math.max(0, (t - last) / DAY_MS);
+    const cur = load * Math.exp(-elapsedDays / 26);
+    return cur < 0.05 ? 0 : Math.round(cur * 10) / 10;
+  }
+
+  // Sincroniza el daño actual y la carga crónica de codo de toda la plantilla con el reloj real
   function syncRealTimeHeal(profiles, now) {
     const t = now != null ? now : Date.now();
     const changed = [];
@@ -75,11 +90,25 @@
       const prevDmg = Number(c.damage) || 0;
       const prevTs = Number(c.lastHealTs) || 0;
       const nextDmg = currentDamage(c, t);
+      const prevElb = Number(c.elbowLoad) || 0;
+      const prevElbTs = Number(c.lastElbowTs) || 0;
+      const nextElb = currentElbowLoad(c, t);
+      let dirty = false;
       if (Math.abs(nextDmg - prevDmg) >= 0.05 || !prevTs) {
         c.damage = nextDmg;
         c.lastHealTs = t;
-        changed.push(p);
+        dirty = true;
       }
+      if (Math.abs(nextElb - prevElb) >= 0.05 || !prevElbTs) {
+        c.elbowLoad = nextElb;
+        c.lastElbowTs = t;
+        dirty = true;
+      }
+      if (p.weighInKg == null || !isFinite(+p.weighInKg)) {
+        p.weighInKg = SIM.autoWeighIn(p.weight);
+        dirty = true;
+      }
+      if (dirty) changed.push(p);
     });
     return changed;
   }
@@ -164,8 +193,9 @@
     const med = result.summary.medical[idx];
     const arm = result.summary.arm === 'I' ? 'I' : 'D';
 
-    // Sincronizar recuperación previa antes de sumar nuevo daño
+    // Sincronizar recuperación previa antes de sumar nuevo daño y carga crónica de codo
     const baseDmg = currentDamage(c, now);
+    const baseElbow = currentElbowLoad(c, now);
 
     if (won) {
       c.wins = (c.wins || 0) + 1;
@@ -184,7 +214,10 @@
     c.fatigue = Math.min(100, Math.round((c.fatigue || 0) * 0.4 + med.overallStress * 0.55));
     c.chronic = Math.round(Math.min(35, (c.chronic || 0) + (med.overallStress >= 70 ? 0.6 : 0.15)) * 10) / 10;
     c.damage = Math.round(Math.min(100, Math.max(c.chronic, baseDmg + med.overallStress * 0.42)) * 10) / 10;
+    const elbowAdd = med.elbowLoadGain != null ? Number(med.elbowLoadGain) : ((med.elbowStrain || 0) * 0.16 + (med.tendonStrainEnd || 0) * 0.10);
+    c.elbowLoad = Math.round(Math.min(100, baseElbow + elbowAdd) * 10) / 10;
     c.lastHealTs = now;
+    c.lastElbowTs = now;
     c.lastFightTs = now;
 
     if (med.injuries && med.injuries.length) {
@@ -199,7 +232,7 @@
 
   return {
     DAY_MS, normName, isProtectedName, ensureCareer, createProfile,
-    currentDamage, syncRealTimeHeal, getArmStats,
+    currentDamage, currentElbowLoad, syncRealTimeHeal, getArmStats,
     getActiveSuspension, listActiveSuspensions, recordSuspension, clearSuspension, formatDateEs,
     applyMatchToProfile
   };
