@@ -153,7 +153,6 @@
     d.wristCm = anthro.wristCm;
     d.leverCm = anthro.leverCm;
     d.handCm = anthro.handCm;
-    d.weightClass = weightClass(d.weight);
     d.divisionId = weightDivisionId(d.weight);
 
     const sexPower = d.sex === 'F' ? 0.78 : 1.0;
@@ -167,6 +166,7 @@
     d.weighInKg = round1(clamp(hasManualWeighIn ? Number(raw.weighInKg) : autoW.weighInKg, Math.max(40, d.weight * 0.78), d.weight));
     d.weighInLimit = WAF_LIMITS_KG.find((lim) => d.weighInKg <= lim) || null;
     d.weighInClass = weightClass(d.weighInKg);
+    d.weightClass = d.weighInClass; // v2.1.2: la categoría WAF la marca el pesaje en báscula
     d.weightCutKg = round1(Math.max(0, d.weight - d.weighInKg));
     d.weightCutPct = round1((d.weightCutKg / Math.max(1, d.weight)) * 100);
 

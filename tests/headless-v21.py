@@ -31,12 +31,12 @@ try:
 
         # 0) Versión, caché sw.js, assets ?v=2.1, banner intacto, sin scroll horizontal
         ver = pg.inner_text('.ver').strip()
-        check(ver == 'v2.1.1', f'badge v2.1.1 visible ({ver})')
+        check(ver == 'v2.1.2', f'badge v2.1.2 visible ({ver})')
         sw_txt = open(os.path.join(ROOT, 'sw.js')).read()
         assets = pg.evaluate("""() => Array.from(document.querySelectorAll('script[src], link[rel=stylesheet], .hero-banner img')).map(e => e.getAttribute('src') || e.getAttribute('href'))""")
-        check("'armwrestling-sim-v2.1.1'" in sw_txt and all(a.endswith('?v=2.1.1') for a in assets)
-              and all(x == '2.1.1' for x in re.findall(r'\?v=([0-9.]+)', sw_txt)),
-              'sw.js caché armwrestling-sim-v2.1.1 y assets ?v=2.1.1')
+        check("'armwrestling-sim-v2.1.2'" in sw_txt and all(a.endswith('?v=2.1.2') for a in assets)
+              and all(x == '2.1.2' for x in re.findall(r'\?v=([0-9.]+)', sw_txt)),
+              'sw.js caché armwrestling-sim-v2.1.2 y assets ?v=2.1.2')
         banner_ok = pg.evaluate("""() => {
             const img = document.querySelector('.hero-banner img');
             return !!img && img.complete && img.naturalWidth > 0 && img.getBoundingClientRect().height >= 240;

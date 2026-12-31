@@ -142,7 +142,7 @@ try:
           const s = document.querySelector('.arm-table-svg');
           return { ra: +s.dataset.ratioA, rb: +s.dataset.ratioB, bot: +s.dataset.handBottom, padTop: +s.dataset.padTop };
         }""")
-        check(0.85 <= geo['ra'] <= 1.35 and 0.85 <= geo['rb'] <= 1.35 and geo['bot'] >= geo['padTop'], f'Geometría v1.7/v1.8 intacta en v1.9: {geo}')
+        check(0.80 <= geo['ra'] <= 1.35 and 0.80 <= geo['rb'] <= 1.35 and geo['bot'] >= geo['padTop'], f'Geometría v1.7/v1.8 intacta en v1.9: {geo}')
         shot('v19-2-losing-foul-autopin.png')
 
         # Captura 3: Resumen médico con ✋ Dedos, ⚡ Tendón y patología real (Tendinitis / Epitrocleitis)

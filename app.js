@@ -208,7 +208,7 @@
     CAR.syncRealTimeHeal(state.profiles);
     const allList = sortedProfiles();
     const divId = state.libDivFilter || 'all';
-    const list = allList.filter((p) => SIM.matchesDivision(p.weight, divId));
+    const list = allList.filter((p) => SIM.matchesDivision(p.weighInKg != null && isFinite(+p.weighInKg) && +p.weighInKg > 0 ? +p.weighInKg : p.weight, divId));
     $('#lib-count').textContent = divId === 'all' ? String(allList.length) : `${list.length}/${allList.length}`;
     const wrap = $('#lib-list');
     if (!list.length) {
@@ -1945,8 +1945,8 @@
     // Torneo: crear (respetando filtro de categoría de peso WAF)
     $('#btn-create-tourney').addEventListener('click', () => {
       const divId = $('#t-division') ? $('#t-division').value : 'all';
-      const nonProt = state.profiles.filter((p) => !p.protected && SIM.matchesDivision(p.weight, divId));
-      const allDiv = state.profiles.filter((p) => SIM.matchesDivision(p.weight, divId));
+      const nonProt = state.profiles.filter((p) => !p.protected && SIM.matchesDivision(p.weighInKg != null && isFinite(+p.weighInKg) && +p.weighInKg > 0 ? +p.weighInKg : p.weight, divId));
+      const allDiv = state.profiles.filter((p) => SIM.matchesDivision(p.weighInKg != null && isFinite(+p.weighInKg) && +p.weighInKg > 0 ? +p.weighInKg : p.weight, divId));
       const minNeed = $('#t-format').value === 'league' ? 4 : ($('#t-format').value === 'two_arm' ? 3 : 2);
       const usePool = nonProt.length >= minNeed ? nonProt : allDiv;
       createTournamentFromProfiles(usePool, {
