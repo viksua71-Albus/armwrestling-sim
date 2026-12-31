@@ -1590,10 +1590,24 @@
     const res = BULK.parse(txt, { defSex: $('#bulk-def-sex').value });
     const prev = $('#bulk-preview');
     if (!txt.trim()) { prev.innerHTML = ''; return; }
-    prev.innerHTML = `
-      <div>✅ Detectados: <b>${res.rows.length} competidores válidos</b> · Formato: ${esc(res.delims.join(', ') || '—')}${res.errors.length ? ` · <span style="color:#fca5a5">⚠️ ${res.errors.length} error(es)</span>` : ''}</div>
-      ${res.errors.slice(0, 4).map((e) => `<div style="color:#fca5a5; font-size:12px">Línea ${e.line}: ${esc(e.error)}</div>`).join('')}
-    `;
+    const esc2 = esc;
+    const warns = res.warnings || [];
+    let html = '<div>✅ Detectados: <b>' + res.rows.length + ' competidores válidos</b> · Formato: ' + esc2(res.delims.join(', ') || '—') +
+      (res.errors.length ? ' · <span style="color:#fca5a5">⚠️ ' + res.errors.length + ' error(es)</span>' : '') + '</div>';
+    html += res.errors.slice(0, 4).map((e) => '<div style="color:#fca5a5; font-size:12px">Línea ' + e.line + ': ' + esc2(e.error) + '</div>').join('');
+    if (warns.length) {
+      html += '<div class="bulk-warnings">' + warns.slice(0, 5).map((w) => '<div>Línea ' + w.line + ' (' + esc2(w.name) + '): ' + esc2(w.warning) + '</div>').join('') +
+        (warns.length > 5 ? '<div>… y ' + (warns.length - 5) + ' competidores más con avisos.</div>' : '') + '</div>';
+    }
+    if (res.rows.length) {
+      html += '<div class="bulk-detected"><table><thead><tr><th>#</th><th>Nombre</th><th>Sexo</th><th>Edad</th><th>Altura</th><th>Peso</th></tr></thead><tbody>' +
+        res.rows.map((r, i) => {
+          const d = r.data;
+          return '<tr><td>' + (i + 1) + '</td><td>' + esc2(d.name) + '</td><td>' + (d.sex === 'F' ? 'Femenino' : 'Masculino') +
+            (r.sexGiven ? '' : ' <span class="muted">(def.)</span>') + '</td><td>' + d.age + ' años</td><td>' + d.height + ' cm</td><td>' + d.weight + ' kg</td></tr>';
+        }).join('') + '</tbody></table></div>';
+    }
+    prev.innerHTML = html;
   }
 
   async function runBulkImport() {

@@ -561,3 +561,10 @@ dialog.modal::backdrop { background: rgba(5, 7, 11, 0.78); backdrop-filter: blur
 .two-arm-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; margin-top: 12px; }
 .two-arm-col { background: rgba(15,23,42,.45); border: 1px solid var(--border); border-radius: 12px; padding: 12px; min-width: 0; }
 .two-arm-col h4 { margin: 0 0 10px; font-size: 14px; display: flex; justify-content: space-between; align-items: center; }
+
+/* Vista previa de carga masiva */
+.bulk-detected { max-height: 240px; overflow: auto; margin-top: 8px; border: 1px solid #263248; border-radius: 8px; }
+.bulk-detected table { width: 100%; border-collapse: collapse; font-size: 12.5px; text-align: left; }
+.bulk-detected th, .bulk-detected td { padding: 5px 9px; border-bottom: 1px solid #263248; text-align: left; }
+.bulk-detected th { position: sticky; top: 0; background: #111827; }
+.bulk-warnings { color: #fcd34d; background: rgba(234,179,8,.10); border: 1px solid rgba(234,179,8,.35); border-radius: 8px; padding: 6px 9px; margin-top: 7px; font-size: 12px; }
