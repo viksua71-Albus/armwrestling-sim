@@ -389,11 +389,17 @@
     };
 
     res.rounds.forEach((r, rIdx) => {
-      if (rIdx > 0 && res.summary.isSupermatch) {
+      if (rIdx > 0 && res.summary.bestOf >= 3) {
+        const prev = res.rounds[rIdx - 1];
+        const rest = (res.summary.restLog || []).find((x) => x.afterRound === prev.round) || null;
+        const restSec = rest ? rest.restSec : (res.summary.bestOf >= 5 ? 45 : 30);
         flat.push({
           kind: 'rest', refPhase: null, round: r.round, styles: r.styles, angle: 0, strapped: false, tension: 15,
           foulBy: -1, pinWinner: -1, maneuver: null, scores: scores.slice(), roundTrace: [],
-          text: `⏱ Descanso oficial de 45 s antes de la Ronda ${r.round} — recuperación parcial de agarre y antebrazo (Supermatch Bo${res.summary.bestOf}).`
+          rest, restSec, prevRound: prev,
+          pace: prev.pace || res.summary.pacePlan || null,
+          reaction: prev.reaction || null,
+          text: `⏱ Descanso oficial de ${restSec} s antes de la Ronda ${r.round} — el pump baja rápido; tendón, ligamento y codo recuperan despacio.`
         });
       }
       const trace = [];
@@ -465,6 +471,12 @@
           setup: st.setup || r.setup || null, shoulderCommit: st.shoulderCommit != null ? st.shoulderCommit : -1,
           armBreakRisk: st.armBreakRisk || [0, 0], dangerBy: st.dangerBy != null ? st.dangerBy : -1,
           elbowPos: st.elbowPos || [0, 0],
+          reaction: st.reaction || r.reaction || null,
+          pace: st.pace || r.pace || null,
+          peg: st.peg || null,
+          freeHand: st.freeHand || null,
+          pegReleased: st.pegReleased || null,
+          structural: st.structural || null,
           vec3D: st.vec3D || null,
           humerusFracture: !!st.humerusFracture,
           freshness: st.freshness || r.freshnessStart || [100, 100], bleedingBy: st.bleedingBy != null ? st.bleedingBy : (r.bleedingBy != null ? r.bleedingBy : -1),
@@ -640,6 +652,28 @@
     }
   }
 
+  let restClockTimer = null;
+  function stopRestClock() {
+    if (restClockTimer) { clearInterval(restClockTimer); restClockTimer = null; }
+  }
+  function startRestClock(totalSec) {
+    stopRestClock();
+    const el = $('#rest-clock');
+    if (!el) return;
+    const started = Date.now();
+    const span = Math.max(900, Number($('#sel-speed') && $('#sel-speed').value) || 280) * 4;
+    const tick = () => {
+      const node = $('#rest-clock');
+      if (!node) { stopRestClock(); return; }
+      const frac = Math.min(1, (Date.now() - started) / span);
+      const left = Math.max(0, Math.ceil(totalSec * (1 - frac)));
+      node.textContent = left + ' s';
+      if (frac >= 1) stopRestClock();
+    };
+    tick();
+    restClockTimer = setInterval(tick, 120);
+  }
+
   function renderFightView() {
     $('#broadcast-bar').classList.toggle('hidden', !state.broadcast.active);
     const am = state.activeMatch;
@@ -742,10 +776,21 @@
     // Aviso de descanso entre rondas en Supermatch
     const restBar = $('#sm-rest-bar');
     if (cur.kind === 'rest') {
-      restBar.textContent = cur.text;
+      const rest = cur.rest || {};
+      const prev = cur.prevRound || {};
+      const beforePump = prev.pumpBeforeRest || (prev.musclesAfter ? prev.musclesAfter.map((m) => Math.round((m.grip + m.wrist) / 2)) : [null, null]);
+      const afterPump = rest.pumpAfter || [null, null];
+      const structBefore = prev.structuralBeforeRest || prev.structuralAfter || [0, 0];
+      const struct = rest.structuralAfter || structBefore;
+      const tend = rest.tendonAfter || prev.tendonStrainAfter || [0, 0];
+      const fh = rest.freeHandAfter || [100, 100];
+      const line = (i, name) => `<div class="rest-line"><b>${esc(name)}</b><br>🔥 Pump/antebrazo: ${beforePump[i] != null ? beforePump[i] : '—'}% → ${afterPump[i] != null ? afterPump[i] : '—'}%<br>🦴 Estructural (tendón/ligamento/codo): ${structBefore[i]}% → ${struct[i]}% · ⚡ Tendón ${tend[i]}%<br>✊ Mano del agarrador: ${fh[i]}%</div>`;
+      restBar.innerHTML = `<div>⏱ DESCANSO ENTRE RONDAS · antes de la Ronda ${cur.round}</div><span class="rest-clock" id="rest-clock">${cur.restSec || 45} s</span><div class="rest-grid">${line(0, profA.name)}${line(1, profB.name)}</div>`;
       restBar.classList.remove('hidden');
+      startRestClock(cur.restSec || 45);
     } else {
       restBar.classList.add('hidden');
+      stopRestClock();
     }
 
     const rpBadge = $('#replay-badge');
@@ -806,6 +851,22 @@
           <span class="elbow-pad-chip red ${Math.abs(ep[0] || 0) >= 80 ? 'warn' : ''}">📍 Codo A: <b>${epLbl(ep[0])}</b></span>
           <span class="elbow-pad-chip blue ${Math.abs(ep[1] || 0) >= 80 ? 'warn' : ''}">📍 Codo B: <b>${epLbl(ep[1])}</b></span>
         </div>`;
+    }
+
+    // v2.2: reacción, mano del agarrador y estrategia de ritmo
+    const v22 = $('#v22-hud');
+    if (v22) {
+      const react = cur.reaction || (curRoundObj && curRoundObj.reaction) || null;
+      const pace = cur.pace || (curRoundObj && curRoundObj.pace) || res.summary.pacePlan || [res.fighters[0].pace, res.fighters[1].pace];
+      const paceLbl = (k) => k === 'allout' ? 'Todo al inicio' : 'Dosificar para el final';
+      const fh = cur.freeHand || [100, 100];
+      const peg = cur.peg || [Math.round(res.fighters[0].pegGrip || 0), Math.round(res.fighters[1].pegGrip || 0)];
+      const rel = cur.pegReleased || [false, false];
+      const chip = (i, name, cls) => `<div class="v22-chip ${cls}"><b>${esc(name)}</b>
+        ⚡ Reacción: <b style="display:inline">${react ? react.ms[i] + ' ms' : (res.fighters[i].reactionMs + ' ms')}</b>${react && react.winner === i ? ' · gana la salida' : ''}<br>
+        ✊ Agarrador: ${peg[i]} · mano libre ${fh[i]}%${rel[i] ? ' · ⚠️ soltó el agarrador' : ''}<br>
+        🧠 Ritmo: ${paceLbl(pace[i])}</div>`;
+      v22.innerHTML = chip(0, profA.name, 'red') + chip(1, profB.name, 'blue');
     }
 
     // v1.6: Control de Muñeca + reservas musculares + revisión arbitral
@@ -1025,6 +1086,12 @@
           </div>
         </div>
         <div class="muted">Duración total en mesa: <b>${s.durationSec} s</b> · Correas atadas: <b>${s.strapCount}</b> · Faltas totales: <b>${s.totalFouls}</b> · Salidas en falso: <b>${s.falseStartCount || 0}</b>${s.elbowShiftEvents ? ` · 📍 Ajustes codo: <b>${s.elbowShiftEvents}</b>` : ''}${s.armBreakWarnings ? ` · 🦴 Avisos brazo: <b>${s.armBreakWarnings}</b>` : ''}${s.humerusFractureBy >= 0 ? ` · <b style="color:#f87171">🦴 FRACTURA DE HÚMERO (${esc(res.fighters[s.humerusFractureBy].name)})</b>` : ''}</div>
+        <div class="man-pills" id="summary-v22" style="margin-top:8px">
+          ${[0, 1].map((i) => `<span class="badge ${i === 0 ? 'danger' : 'blue'}">${esc(res.fighters[i].name)} · ⚡ Reacción ${s.reactionMs ? s.reactionMs[i] : res.fighters[i].reactionMs} ms · ✊ Agarrador ${s.pegGrip ? s.pegGrip[i] : res.fighters[i].pegGrip} · 🧠 Ritmo: ${esc((s.paceLabels && s.paceLabels[i]) || '')}</span>`).join('')}
+          ${s.pegFoulCount ? `<span class="badge warn">✊ Faltas por soltar el agarrador: ${s.pegFoulCount}</span>` : ''}
+          ${s.reactionWins ? `<span class="badge">⚡ Salidas ganadas por reacción: ${esc(res.fighters[0].name)} ${s.reactionWins[0]} · ${esc(res.fighters[1].name)} ${s.reactionWins[1]}</span>` : ''}
+          ${(s.restLog && s.restLog.length) ? `<span class="badge gold">⏱ Descansos entre rondas: ${s.restLog.length} (${s.restLog[0].restSec} s)</span>` : ''}
+        </div>
         ${s.vec3D ? `<div class="vec3d-summary-grid" id="summary-vec3d">
           ${[0, 1].map((i) => `<div class="stat-pill"><span>🧭 Vectores 3D · ${esc(res.fighters[i].name)}</span><b>Lat ${s.vec3D.avg[i].side} (pico ${s.vec3D.peak[i].side}) · Atrás ${s.vec3D.avg[i].back} · Subida ${s.vec3D.avg[i].rise}</b></div>`).join('')}
         </div>` : ''}
@@ -1047,6 +1114,18 @@
     if (!list.length) {
       wrap.innerHTML = '<div class="empty-state muted">No hay competidores en la biblioteca.</div>';
       return;
+    }
+    const campHost = $('#camp-log');
+    if (campHost) {
+      const logs = [];
+      state.profiles.forEach((p) => {
+        const c = CAR.ensureCareer(p);
+        (c.campLog || []).forEach((e) => logs.push(e));
+      });
+      logs.sort((a, b) => (b.ts || 0) - (a.ts || 0));
+      campHost.innerHTML = logs.length
+        ? `<div class="card"><h3>🏋️ Campamentos entre torneos</h3><ul>${logs.slice(0, 12).map((e) => `<li>${esc(e.text)}</li>`).join('')}</ul></div>`
+        : '<div class="card"><h3>🏋️ Campamentos entre torneos</h3><p class="muted">Todavía no hay campamentos. Se realizan al crear el siguiente torneo, cuando el anterior ya está cerrado.</p></div>';
     }
     wrap.innerHTML = `<table class="data-table">
       <thead><tr><th>Competidor</th><th>División WAF</th><th>⚖️ Pesaje</th><th>ELO</th><th>Récord</th><th>Daño actual (tiempo real)</th><th>🦾 Carga codo (tiempo real)</th><th>Fatiga</th><th>Estado médico (tiempo real)</th></tr></thead>
@@ -1411,6 +1490,13 @@
       return false;
     }
     $('#t-create-msg').classList.add('hidden');
+    // v2.2: campamento entre torneos si el torneo anterior ya se cerró
+    const campRes = CAR.runCampBetweenTournaments ? CAR.runCampBetweenTournaments(state.profiles, state.tourney) : { changed: [], logs: [] };
+    state.campLogs = campRes.logs || [];
+    if (campRes.changed && campRes.changed.length) {
+      campRes.changed.forEach((cp) => { saveProfile(cp); });
+    }
+
     state.tourney = TRN.createTournament(eligible, {
       format: opts.format,
       arm: opts.arm,

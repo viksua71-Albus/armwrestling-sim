@@ -1,4 +1,4 @@
-/* Armwrestling Sim v2.1 — Motor biomecánico 3D (Side/Back/Rise), rotura espiral de húmero, desplazamiento de codo en pad, pesaje/corte de peso y carga crónica de codo. */
+/* Armwrestling Sim v2.2 — Campamento, mano del agarrador, reacción a la salida, descanso diferencial y estrategia de ritmo · Motor biomecánico 3D (Side/Back/Rise), rotura espiral de húmero, desplazamiento de codo en pad, pesaje/corte de peso y carga crónica de codo. */
 (function (root, factory) {
   if (typeof module === 'object' && module.exports) module.exports = factory();
   else root.ASim = factory();
@@ -156,7 +156,10 @@
     d.divisionId = weightDivisionId(d.weight);
 
     const sexPower = d.sex === 'F' ? 0.78 : 1.0;
-    const ageFactor = d.age <= 34 ? 1.0 : Math.max(0.84, 1 - (d.age - 34) * 0.0055);
+    // v2.2: la curva de edad alcanza la meseta hacia los 30 y la mantiene hasta los 40; después llega el declive.
+    const ageFactor = d.age < 30
+      ? Math.min(1.0, 0.965 + (d.age - 18) * 0.0029)
+      : d.age <= 40 ? 1.0 : Math.max(0.82, 1 - (d.age - 40) * 0.0075);
     const baseMass = Math.pow(anthro.leanKg / 68, 0.72) * sexPower * ageFactor;
     const expMult = 0.90 + d.exp * 0.045;
 
@@ -189,6 +192,57 @@
     const bestStyle = Object.keys(d.styleAffinity).sort((a, b) => d.styleAffinity[b] - d.styleAffinity[a])[0];
     d.preferredStyle = bestStyle;
     d.overallPower = round1((d.pronation + d.cupping + d.backPressure + d.sidePressure + d.rise) / 5);
+
+    // v2.2: Campamento, adaptación tendinosa por años de carrera y óxido tras un parón largo.
+    const career = raw && raw.career && typeof raw.career === 'object' ? raw.career : null;
+    const camp = career && career.camp && typeof career.camp === 'object' ? career.camp : null;
+    const gainOf = (k) => camp ? clamp(Number(camp[k]) || 0, 0, 0.12) : 0;
+    d.campGains = { wrist: gainOf('wrist'), fingers: gainOf('fingers'), side: gainOf('side'), back: gainOf('back'), tendons: gainOf('tendons') };
+    d.campCount = camp ? (Number(camp.camps) || 0) : 0;
+    const DAY = 86400000;
+    const years = career && career.careerStartTs ? Math.max(0, (Date.now() - Number(career.careerStartTs)) / (365.25 * DAY)) : 0;
+    d.careerYears = round1(years);
+    const adapt = career ? clamp(years * 0.010 + d.campCount * 0.005, 0, 0.09) : 0;
+    d.tendonAdapt = Math.round(adapt * 1000) / 1000;
+    let rust = 0;
+    if (career && career.lastFightTs) {
+      const lay = Math.max(0, (Date.now() - Number(career.lastFightTs)) / DAY);
+      if (lay > 50) {
+        const relief = camp ? clamp(Number(camp.rustRelief) || 0, 0, 1) : 0;
+        rust = Math.min(0.14, (lay - 50) / 220) * (1 - relief * 0.7);
+      }
+    }
+    d.rust = Math.round(rust * 1000) / 1000;
+    const wristM = (1 + d.campGains.wrist) * (1 - rust);
+    const fingM = (1 + d.campGains.fingers * 0.8) * (1 - rust);
+    d.pronation = round1(d.pronation * wristM * (1 + d.campGains.fingers * 0.25));
+    d.cupping = round1(d.cupping * (1 + d.campGains.wrist * 0.85) * fingM);
+    d.rise = round1(d.rise * (1 + d.campGains.wrist * 0.55) * (1 - rust));
+    const tendM = (1 + d.campGains.tendons + adapt) * (1 - rust);
+    d.sidePressure = round1(d.sidePressure * (1 + d.campGains.side) * (1 + (tendM - 1) * 0.45) * (1 - rust * 0.55));
+    d.backPressure = round1(d.backPressure * (1 + d.campGains.back) * (1 + (tendM - 1) * 0.55) * (1 - rust * 0.45));
+    d.fingerCampMult = fingM;
+    d.overallPower = round1((d.pronation + d.cupping + d.backPressure + d.sidePressure + d.rise) / 5);
+
+    // v2.2: Mano libre en el agarrador (peg): agarre y empuje de cuerpo.
+    const pegBase = 36 + d.grip * 4.2 + d.tendon * 1.4 + Math.min(d.weight, 130) * 0.16 + d.exp * 1.6 + (d.anthro.bicepCm - 34) * 0.35;
+    d.pegGrip = round1(clamp(raw && raw.pegGripOverride != null && isFinite(Number(raw.pegGripOverride)) ? Number(raw.pegGripOverride) : pegBase, 25, 150));
+
+    // v2.2: Reacción a la salida «Ready… Go!», anticipación y nervios.
+    const nameHash = String(d.name || '').split('').reduce((a, c) => (a * 31 + c.charCodeAt(0)) & 0xffff, 11);
+    const reactBase = 286 - d.exp * 13 - (d.age >= 26 && d.age <= 38 ? 8 : 0) + (d.age > 42 ? (d.age - 42) * 1.8 : 0) + ((nameHash % 25) - 12) + rust * 90;
+    d.reactionMs = Math.round(clamp(raw && raw.reactionMsOverride != null && isFinite(Number(raw.reactionMsOverride)) ? Number(raw.reactionMsOverride) : reactBase, 125, 430));
+    d.anticipation = Math.round(clamp(raw && raw.anticipationOverride != null ? Number(raw.anticipationOverride) : (0.30 + (d.grip >= 8 ? 0.08 : 0) + (d.preferredStyle !== 'hook' ? 0.05 : 0) - d.exp * 0.03 + ((nameHash % 11) - 5) * 0.01), 0.04, 0.8) * 100) / 100;
+    d.nerves = round1(clamp(0.46 - d.exp * 0.055 + (d.age < 23 ? 0.08 : 0) + ((nameHash % 7) - 3) * 0.012, 0.06, 0.78) * 100) / 100;
+
+    // v2.2: Estrategia de ritmo automática según perfil.
+    // El ritmo sale de resistencia, experiencia y agarre, no del reparto de vectores 3D.
+    const explosive = d.grip * 7.2 + (6 - d.tendon) * 3.4 + d.exp * 1.2 + (d.weight >= 95 ? 3 : 0);
+    const endurance = d.tendon * 8.6 + d.exp * 4.0 + d.grip * 1.4;
+    d.paceScore = { explosive: round1(explosive), endurance: round1(endurance) };
+    if (raw && (raw.paceOverride === 'allout' || raw.paceOverride === 'pace')) d.pace = raw.paceOverride;
+    else d.pace = explosive >= endurance ? 'allout' : 'pace';
+    d.paceLabel = d.pace === 'allout' ? 'Todo al inicio' : 'Dosificar para el final';
     return d;
   }
 
@@ -226,6 +280,7 @@
   // v1.6: 4 faltas oficiales WAF
   const FOUL_TYPES = {
     elbow_off: { id: 'elbow_off', label: 'Codo fuera del pad', short: 'CODO FUERA DEL PAD', icon: '⚖️' },
+    peg_release: { id: 'peg_release', label: 'Soltar el agarrador', short: 'SOLTAR EL AGARRADOR', icon: '✊' },
     losing_foul: { id: 'losing_foul', label: 'Falta en posición perdedora', short: 'FALTA EN POSICIÓN PERDEDORA', icon: '🚫' },
     shoulder_below: { id: 'shoulder_below', label: 'Hombro bajo la mesa', short: 'HOMBRO BAJO LA MESA', icon: '⬇️' },
     intentional_slip: { id: 'intentional_slip', label: 'Slip intencionado en posición perdedora', short: 'SLIP INTENCIONADO', icon: '🪢' }
@@ -305,7 +360,7 @@
     const pumpCarry = [false, false];
     const lastStyle = [null, null];
     const styleSwitches = [];
-    const foulTypes = [{ elbow_off: 0, losing_foul: 0, shoulder_below: 0, intentional_slip: 0 }, { elbow_off: 0, losing_foul: 0, shoulder_below: 0, intentional_slip: 0 }];
+    const foulTypes = [{ elbow_off: 0, losing_foul: 0, shoulder_below: 0, intentional_slip: 0, peg_release: 0 }, { elbow_off: 0, losing_foul: 0, shoulder_below: 0, intentional_slip: 0, peg_release: 0 }];
     let runningFoulCount = 0;
     let reviewCount = 0;
     let crackedCount = 0;
@@ -377,6 +432,15 @@
     let weightCutCrampEvents = 0;
     let lastVec3D = [{ side: 0, back: 0, rise: 0 }, { side: 0, back: 0, rise: 0 }];
     let elbowPos = [0, 0]; // -100 (borde trasero) .. 0 (centro) .. +100 (borde delantero)
+    // v2.2: mano del agarrador, reacción, descanso diferencial y ritmo
+    const freeHand = [1, 1];
+    const pegReleased = [false, false];
+    const structural = [0, 0]; // fatiga de tendón, ligamento y codo (0..100), recupera despacio
+    let pegFoulCount = 0;
+    const reactionWins = [0, 0];
+    const pacePlan = [fighters[0].pace, fighters[1].pace];
+    const restLog = [];
+    const roundWinsByPhase = { early: [0, 0], late: [0, 0] };
 
     const scores = [0, 0];
     const rounds = [];
@@ -492,6 +556,21 @@
       let dangerWarned = [false, false];
       // v1.9: Contención de dedos (100% -> 0%), duelo de Riser (-100..+100), Sticky Point
       const fingers = [clamp(Math.round(88 + mus[0].grip * 12), 45, 100), clamp(Math.round(88 + mus[1].grip * 12), 45, 100)];
+      // v2.2: la mejor reacción a «Ready… Go!» gana la posición inicial de muñeca y dedos.
+      const reactJitter = [(rng() - 0.5) * 36, (rng() - 0.5) * 36];
+      const reactMs = [fighters[0].reactionMs + reactJitter[0] + (1 - freeHand[0]) * 28, fighters[1].reactionMs + reactJitter[1] + (1 - freeHand[1]) * 28];
+      const reactDiff = reactMs[1] - reactMs[0]; // >0: A reacciona antes
+      const reactWinner = Math.abs(reactDiff) < 8 ? -1 : (reactDiff > 0 ? 0 : 1);
+      if (reactWinner >= 0) reactionWins[reactWinner]++;
+      handCtrl = clamp(handCtrl - reactDiff * 0.26, -100, 100);
+      if (reactWinner === 0) fingers[1] = clamp(fingers[1] - Math.min(9, Math.abs(reactDiff) * 0.045), 0, 100);
+      if (reactWinner === 1) fingers[0] = clamp(fingers[0] - Math.min(9, Math.abs(reactDiff) * 0.045), 0, 100);
+      const reactionInfo = {
+        ms: [Math.round(reactMs[0]), Math.round(reactMs[1])],
+        winner: reactWinner,
+        winnerName: reactWinner >= 0 ? fighters[reactWinner].name : null
+      };
+      pegReleased[0] = false; pegReleased[1] = false;
       let fingerWarned = [false, false];
       let riser = clamp(Math.round(setupEdge * 0.72), -75, 75);
       if (riser <= -18) riserWins[0]++; else if (riser >= 18) riserWins[1]++;
@@ -521,7 +600,13 @@
           { side: round1(lastVec3D[0].side), back: round1(lastVec3D[0].back), rise: round1(lastVec3D[0].rise) },
           { side: round1(lastVec3D[1].side), back: round1(lastVec3D[1].back), rise: round1(lastVec3D[1].rise) }
         ],
-        elbowPos: [Math.round(elbowPos[0]), Math.round(elbowPos[1])]
+        elbowPos: [Math.round(elbowPos[0]), Math.round(elbowPos[1])],
+        peg: [Math.round(fighters[0].pegGrip), Math.round(fighters[1].pegGrip)],
+        freeHand: [Math.round(freeHand[0] * 100), Math.round(freeHand[1] * 100)],
+        pegReleased: pegReleased.slice(),
+        reaction: reactionInfo,
+        pace: pacePlan.slice(),
+        structural: [Math.round(structural[0]), Math.round(structural[1])]
       }, o);
 
       events.push({
@@ -566,9 +651,12 @@
         let triggered = false;
         for (const ci of fsOrder) {
           const fc = fighters[ci];
+          // v2.2: la salida en falso depende de la anticipación y los nervios del luchador, no solo del azar.
+          const nervesNow = clamp((fc.nerves || 0.3) + (isSupermatch ? 0.03 : 0) + (roundNum > 1 && scores[ci] < scores[1 - ci] ? 0.05 : 0) + (refGrip ? -0.03 : 0), 0.04, 0.9);
+          const anticip = fc.anticipation != null ? fc.anticipation : 0.3;
           const fsProb = opts.forceFalseStart === ci && fsChecks === 1 && roundNum === 1
             ? 1.0
-            : clamp(0.065 + (fc.grip >= 8 ? 0.025 : 0) + (styles[ci] !== 'hook' ? 0.015 : 0) - fc.exp * 0.012, 0.018, 0.14);
+            : clamp(0.004 + anticip * 0.062 + nervesNow * 0.032 + (styles[ci] !== 'hook' ? 0.004 : 0), 0.010, 0.12);
           if (rng() < fsProb) {
             triggered = true;
             stepIdx++;
@@ -729,7 +817,20 @@
           const weighted = (v.side * rawW.side + v.back * rawW.back + v.rise * rawW.rise) / wSum * 0.75
             + (v.side + v.back + v.rise) / 3 * 0.25;
           const base3D = weighted / 0.68;
-          return base3D * (1 + styleBonus(styles[i], styles[1 - i])) * gripMult[i] * strapBoostArr[i] * readMultArr[i] * bleedDragArr[i] * elbowLeverMult[i];
+          // v2.2: empuje de la mano libre en el agarrador, reducido por su fatiga y anulado si se suelta.
+          const pegDrive = pegReleased[i] ? 0.975 : (1 + (0.006 + clamp((fighters[i].pegGrip - 55) / 90, 0, 1) * 0.028) * freeHand[i] * clamp(bodyPos[i] / 85, 0.72, 1.08));
+          // v2.2: estrategia de ritmo. Todo al inicio rinde en las primeras rondas; dosificar rinde al final.
+          const earlyRound = roundNum <= 2;
+          let paceM = 1;
+          if (pacePlan[i] === 'allout') {
+            paceM = earlyRound ? 1.046 : (0.994 - structural[i] * 0.0005);
+            if (tick <= 2) paceM += 0.022;
+          } else {
+            paceM = earlyRound ? 0.978 : 1.022;
+            if (tick >= 6) paceM += 0.014;
+          }
+          const structM = 1 - clamp(structural[i] / 100, 0, 1) * 0.10;
+          return base3D * (1 + styleBonus(styles[i], styles[1 - i])) * gripMult[i] * strapBoostArr[i] * readMultArr[i] * bleedDragArr[i] * elbowLeverMult[i] * pegDrive * paceM * structM;
         });
         const eff0 = effArr[0];
         const eff1 = effArr[1];
@@ -787,6 +888,11 @@
           });
           const hd = (hPow[1] - hPow[0]) / Math.max(20, hPow[0] + hPow[1]);
           handCtrl = clamp(handCtrl + hd * 62 + (rng() - 0.5) * 9, -100, 100);
+          // v2.2: la ventaja de reacción se mantiene en el arranque (primeros ticks) sobre muñeca y dedos.
+          if (tick <= 1 && reactWinner >= 0) {
+            const rPush = Math.min(10, Math.abs(reactDiff) * 0.06);
+            handCtrl = clamp(handCtrl + (reactWinner === 0 ? -rPush : rPush), -100, 100);
+          }
 
           // Contención de dedos: los ataques de Toproll abren los dedos del rival (peso muy reducido en Strap Match)
           const strapFScale = strapped ? 0.22 : 1.0;
@@ -967,6 +1073,48 @@
             tendonStrain[i] = clamp(tendonStrain[i] + (isSupermatch ? 1.5 : 0.8) * (1.15 - fighters[i].tendon * 0.04), 0, 100);
           }
         }
+        // v2.2: fatiga de la mano libre del agarrador y posible suelta (falta WAF, tasa baja).
+        for (let i = 0; i < 2; i++) {
+          const effort = pacePlan[i] === 'allout' ? 1.18 : 0.90;
+          freeHand[i] = clamp(freeHand[i] - (0.010 + (tension / 100) * 0.016) * effort * (isSupermatch ? 1.12 : 1), 0.22, 1);
+          structural[i] = clamp(structural[i] + (0.55 + (tension / 100) * 0.85) * (pacePlan[i] === 'allout' ? 1.28 : 0.82) * boScale * 1.15, 0, 100);
+        }
+        let pegFoulThisTick = null;
+        if (tick >= 1 && roundWinner === null) {
+          for (const ci of (rng() < 0.5 ? [0, 1] : [1, 0])) {
+            if (pegReleased[ci]) continue;
+            const losing = (ci === 0 && angle > 25) || (ci === 1 && angle < -25);
+            const relProb = opts.forcePegRelease === ci && roundNum === 1 ? 1.0
+              : clamp(0.0016 + (1 - freeHand[ci]) * 0.006 + (losing ? 0.0022 : 0) + (bodyPos[ci] < 40 ? 0.0018 : 0) - fighters[ci].exp * 0.00025, 0.0006, 0.012);
+            if (rng() < relProb) {
+              pegReleased[ci] = true;
+              pegFoulCount++;
+              roundFouls[ci]++;
+              med[ci].fouls++;
+              totalFouls++;
+              foulTypes[ci].peg_release++;
+              if (roundFouls[ci] >= 2) {
+                roundWinner = 1 - ci;
+                roundMethod = 'Faltas (soltar el agarrador · 2.ª falta)';
+                med[ci].foulRoundsLost++;
+                steps.push(mkStep({ angle: round1(angle), event: 'foul_loss', foulBy: ci, foulType: 'peg_release',
+                  note: '🚫 ¡2.ª falta de ' + fighters[ci].name + '! Suelta la mano libre del agarrador y pierde la ronda (WAF).' }));
+                events.push({ type: 'foul_loss', round: roundNum, by: ci, foulType: 'peg_release', winner: roundWinner, text: 'Ronda ' + roundNum + ': 🚫 2.ª falta por soltar el agarrador de ' + fighters[ci].name + '.' });
+                pegFoulThisTick = 'loss';
+              } else {
+                steps.push(mkStep({ angle: 0, event: 'foul_warn', foulBy: ci, foulType: 'peg_release',
+                  note: '✊⚖️ ¡FALTA! ' + fighters[ci].name + ' suelta la mano libre del agarrador. Aviso oficial y reinicio.' }));
+                events.push({ type: 'foul_warn', round: roundNum, by: ci, foulType: 'peg_release', text: 'Ronda ' + roundNum + ': ✊ Falta de ' + fighters[ci].name + ' por soltar el agarrador.' });
+                angle = 0;
+                pegFoulThisTick = 'warn';
+              }
+              break;
+            }
+          }
+        }
+        if (pegFoulThisTick === 'loss') break;
+        if (pegFoulThisTick === 'warn') continue;
+
         gripFatigue[0] = clamp(gripFatigue[0] + (isSupermatch ? 0.018 : 0.008), 0, 0.75);
         gripFatigue[1] = clamp(gripFatigue[1] + (isSupermatch ? 0.018 : 0.008), 0, 0.75);
 
@@ -1173,7 +1321,7 @@
         if (abCrit >= 0 && (Math.abs(angle) >= 60 || opts.forceArmBreak)) {
           const fractureRoll = rng();
           const stressFill = clamp((1 - stamina[abCrit]), 0, 1);
-          const fractureProb = clamp(0.016 + (bodyPos[abCrit] < 26 ? 0.004 : 0) + stressFill * 0.008
+          const fractureProb = clamp(0.018 + (bodyPos[abCrit] < 26 ? 0.004 : 0) + stressFill * 0.008
             + (Number(initState[abCrit].fatigue) || 0) / 100 * 0.016
             + (Number(initState[abCrit].damage) || 0) / 100 * 0.008
             + elbowLoadInit[abCrit] / 100 * 0.026, 0.016, 0.085);
@@ -1423,6 +1571,8 @@
         bodyPosAfter: [Math.round(bodyPos[0]), Math.round(bodyPos[1])],
         vec3D: rVecAvg,
         elbowPosEnd: [Math.round(elbowPos[0]), Math.round(elbowPos[1])],
+        structuralBeforeRest: [Math.round(structural[0]), Math.round(structural[1])],
+        pumpBeforeRest: [Math.round(((mus[0].grip + mus[0].wrist) / 2) * 100), Math.round(((mus[1].grip + mus[1].wrist) / 2) * 100)],
         readCounter,
         sweatEnd: Math.round(sweat),
         roundSweatSlips,
@@ -1452,17 +1602,45 @@
         residualFatigue[i] = clamp(residualFatigue[i] + addRes, 0, 0.68);
         const maxCap = clamp(1.0 - residualFatigue[i], 0.28, 0.98);
         const recov = isSupermatch ? (roundTag === 'war' ? 0.09 : 0.16) : 0.12;
-        mus[i].grip = clamp(mus[i].grip + recov * 0.9, 0.08, maxCap);
-        mus[i].wrist = clamp(mus[i].wrist + recov * 0.85, 0.08, maxCap);
-        mus[i].bicep = clamp(mus[i].bicep + recov * 1.05, 0.08, maxCap);
+        // v2.2: descanso entre rondas con recuperación diferencial.
+        // El pump y la congestión del antebrazo bajan rápido; tendón, ligamento y codo recuperan despacio y se acumulan.
+        const pumpRec = isSupermatch ? recov * 2.2 : recov * 1.8;
+        const structRec = isSupermatch ? 0.05 : 0.07;
+        const recoverUp = (cur, add) => {
+          const next = cur + add;
+          if (cur >= maxCap) return cur;
+          return clamp(Math.min(next, maxCap), 0.08, 1);
+        };
+        mus[i].grip = recoverUp(mus[i].grip, pumpRec * 0.95);
+        mus[i].wrist = recoverUp(mus[i].wrist, pumpRec * 0.90);
+        mus[i].bicep = recoverUp(mus[i].bicep, recov * 1.05);
+        freeHand[i] = clamp(freeHand[i] + (isSupermatch ? 0.42 : 0.30), 0.22, 1);
+        structural[i] = clamp(structural[i] * (1 - structRec), 0, 100);
         stamina[i] = avgStam(i);
         freshness[i] = Math.round(maxCap * 100);
         pumpCarry[i] = mus[i].grip < 0.32 || mus[i].wrist < 0.32;
-        // Sobrecarga de tendón apenas recupera en los 45 s de descanso
-        tendonStrain[i] = clamp(tendonStrain[i] - (isSupermatch ? 4 : 6), 0, 100);
+        // Sobrecarga de tendón apenas recupera en el descanso entre rondas
+        tendonStrain[i] = clamp(tendonStrain[i] - (isSupermatch ? 3.0 : 4.2), 0, 100);
       }
       rounds[rounds.length - 1].freshnessAfter = freshness.slice();
       rounds[rounds.length - 1].residualAdded = round1(baseRes * 100);
+      rounds[rounds.length - 1].reaction = reactionInfo;
+      rounds[rounds.length - 1].pace = pacePlan.slice();
+      rounds[rounds.length - 1].structuralAfter = [Math.round(structural[0]), Math.round(structural[1])];
+      rounds[rounds.length - 1].freeHandAfter = [Math.round(freeHand[0] * 100), Math.round(freeHand[1] * 100)];
+      if (roundNum <= 2) roundWinsByPhase.early[roundWinner]++;
+      else roundWinsByPhase.late[roundWinner]++;
+      if (scores[0] < pinsToWin && scores[1] < pinsToWin && matchStopReason !== 'Parada médica') {
+        const restSec = bestOf >= 5 ? 45 : 30;
+        restLog.push({
+          afterRound: roundNum,
+          restSec,
+          pumpAfter: [Math.round(((mus[0].grip + mus[0].wrist) / 2) * 100), Math.round(((mus[1].grip + mus[1].wrist) / 2) * 100)],
+          structuralAfter: [Math.round(structural[0]), Math.round(structural[1])],
+          tendonAfter: [Math.round(tendonStrain[0]), Math.round(tendonStrain[1])],
+          freeHandAfter: [Math.round(freeHand[0] * 100), Math.round(freeHand[1] * 100)]
+        });
+      }
 
       if (matchStopReason === 'Parada médica') {
         winner = roundWinner;
@@ -1606,6 +1784,16 @@
       readCounterCount,
       readAdaptSwitches,
       sweatSlipCount,
+      pegFoulCount,
+      reactionWins,
+      pacePlan: pacePlan.slice(),
+      paceLabels: [fighters[0].paceLabel, fighters[1].paceLabel],
+      restLog,
+      roundWinsByPhase,
+      structuralEnd: [Math.round(structural[0]), Math.round(structural[1])],
+      freeHandEnd: [Math.round(freeHand[0] * 100), Math.round(freeHand[1] * 100)],
+      reactionMs: [fighters[0].reactionMs, fighters[1].reactionMs],
+      pegGrip: [fighters[0].pegGrip, fighters[1].pegGrip],
       maneuvers: maneuversUsed,
       durationSec: round1(rounds.reduce((acc, r) => acc + r.durationSec, 0)),
       medical

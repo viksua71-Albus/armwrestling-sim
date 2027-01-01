@@ -1,4 +1,4 @@
-# Armwrestling Sim v2.1.2
+# Armwrestling Sim v2.2
 
 Simulador web de pulsos profesionales (Armwrestling) para PC en español.
 
@@ -18,6 +18,14 @@ Simulador web de pulsos profesionales (Armwrestling) para PC en español.
 ## Corrección v2.0.3
 
 - El cinturón y el título pertenecen siempre al ganador del torneo. La superpelea contra 🔒 Alba es una exhibición: cuenta para historial, récord, H2H y ELO, pero no da ni quita cinturón, títulos ni defensas. Los datos anteriores se corrigen al cargar o importar.
+
+## Novedades v2.2
+
+- **🏋️ Campamento y evolución de carrera:** entre torneos cada luchador trabaja su punto débil (muñeca, dedos, presión lateral, presión atrás o tendones). Las ganancias quedan guardadas en IndexedDB y se ven en la ficha y en el registro de Carrera. La curva de edad mantiene la meseta entre los 30 y los 40 años, los tendones se adaptan con los años de carrera y un parón largo deja óxido.
+- **✊ Mano libre en el agarrador:** cada luchador aporta empuje de cuerpo desde el agarrador. Soltarlo es falta WAF, con una frecuencia baja. La fatiga de esa mano reduce su aporte en los combates largos.
+- **⚡ Reacción a la salida «Ready… Go!»:** cada luchador tiene un tiempo de reacción. Quien sale mejor se queda con la posición inicial de muñeca y dedos. Las salidas en falso dependen de la anticipación y los nervios.
+- **⏳ Descanso entre rondas:** en Bo3, Bo5 y supermatch hay descanso entre rondas. El pump y la congestión del antebrazo bajan rápido; el tendón, el ligamento y el codo recuperan despacio y se acumulan. El cronómetro y la recuperación se ven en la mesa.
+- **🧠 Estrategia de ritmo:** elección automática según el perfil entre ir a todo al inicio o dosificar para las rondas finales. Los explosivos tienden a ganar las primeras rondas y los de fondo remontan al final.
 
 ## Calibración v2.1.1
 

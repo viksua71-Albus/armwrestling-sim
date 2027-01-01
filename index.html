@@ -4,17 +4,17 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#0b0e14">
-  <meta name="description" content="Armwrestling Sim v2.1.2 — Simulador de pulsos profesionales con doble eliminación oficial, brazo derecho e izquierdo, técnicas reales, parte médico y Salón de la Fama.">
+  <meta name="description" content="Armwrestling Sim v2.2 — Simulador de pulsos profesionales con doble eliminación oficial, brazo derecho e izquierdo, técnicas reales, parte médico y Salón de la Fama.">
   <link rel="manifest" href="manifest.json">
   <link rel="icon" href="icons/icon.svg" type="image/svg+xml">
-  <title>Armwrestling Sim v2.1.2 · Simulador de pulsos y torneos WAF</title>
-  <link rel="stylesheet" href="styles.css?v=2.1.2">
+  <title>Armwrestling Sim v2.2 · Simulador de pulsos y torneos WAF</title>
+  <link rel="stylesheet" href="styles.css?v=2.2">
 </head>
 <body>
   <header class="topbar">
     <div class="brand">
       <span class="brand-ico">💪</span>
-      <div><b>ARMWRESTLING</b> <span class="brand-sub">SIM</span> <span class="ver">v2.1.2</span></div>
+      <div><b>ARMWRESTLING</b> <span class="brand-sub">SIM</span> <span class="ver">v2.2</span></div>
     </div>
     <nav class="tabs" id="tabs-top" aria-label="Secciones">
       <button class="tab" data-view="setup" type="button">Competidores</button>
@@ -33,7 +33,7 @@
   </header>
 
   <section class="hero-banner" aria-label="Banner Arm Wrestling Tournament">
-    <img src="banner.webp?v=2.1.2" alt="Arm Wrestling Tournament — Alba.com" width="1600" height="900" decoding="async">
+    <img src="banner.webp?v=2.2" alt="Arm Wrestling Tournament — Alba.com" width="1600" height="900" decoding="async">
   </section>
 
   <main>
@@ -210,6 +210,7 @@
           <div id="ref-review-banner" class="ref-review-banner hidden"></div>
           <div id="table-svg-wrap" class="table-svg-wrap"></div>
           <div id="vec3d-hud" class="vec3d-hud"></div>
+          <div id="v22-hud" class="v22-hud"></div>
           <div id="hand-ctrl-bar" class="hand-ctrl-bar"></div>
           <div id="live-telemetry-wrap" class="telemetry-wrap"></div>
           <div class="play-controls">
@@ -263,6 +264,7 @@
           <button id="btn-rest-all" class="btn ghost small" type="button" title="Reduce la fatiga acumulada (no acorta las bajas médicas reales de calendario)">💤 Descansar plantilla (solo fatiga)</button>
         </div>
         <p class="muted" style="margin-top:0">Tanto el <b>daño actual</b> (recuperación exponencial hacia el crónico base) como las <b>bajas médicas</b> se actualizan automáticamente en tiempo real por calendario. El botón «Descansar» reduce la fatiga y sincroniza el reloj de recuperación.</p>
+        <div id="camp-log" class="camp-log"></div>
         <div id="career-table-wrap"></div>
       </div>
     </section>
@@ -503,18 +505,18 @@
     </div>
   </dialog>
 
-  <script src="db.js?v=2.1.2"></script>
-  <script src="sim.js?v=2.1.2"></script>
-  <script src="table.js?v=2.1.2"></script>
-  <script src="faces.js?v=2.1.2"></script>
-  <script src="audio.js?v=2.1.2"></script>
-  <script src="bulk.js?v=2.1.2"></script>
-  <script src="countdown.js?v=2.1.2"></script>
-  <script src="elo.js?v=2.1.2"></script>
-  <script src="career.js?v=2.1.2"></script>
-  <script src="tourney.js?v=2.1.2"></script>
-  <script src="hof.js?v=2.1.2"></script>
-  <script src="profile.js?v=2.1.2"></script>
+  <script src="db.js?v=2.2"></script>
+  <script src="sim.js?v=2.2"></script>
+  <script src="table.js?v=2.2"></script>
+  <script src="faces.js?v=2.2"></script>
+  <script src="audio.js?v=2.2"></script>
+  <script src="bulk.js?v=2.2"></script>
+  <script src="countdown.js?v=2.2"></script>
+  <script src="elo.js?v=2.2"></script>
+  <script src="career.js?v=2.2"></script>
+  <script src="tourney.js?v=2.2"></script>
+  <script src="hof.js?v=2.2"></script>
+  <script src="profile.js?v=2.2"></script>
   <!-- ============ MODAL: COMPARADOR CARA A CARA (RADAR 6 EJES) ============ -->
   <dialog id="dlg-compare" class="modal modal-wide">
     <form method="dialog" class="modal-head">
@@ -533,8 +535,8 @@
     </div>
   </dialog>
 
-  <script src="compare.js?v=2.1.2"></script>
-  <script src="broadcast.js?v=2.1.2"></script>
-  <script src="app.js?v=2.1.2"></script>
+  <script src="compare.js?v=2.2"></script>
+  <script src="broadcast.js?v=2.2"></script>
+  <script src="app.js?v=2.2"></script>
 </body>
 </html>

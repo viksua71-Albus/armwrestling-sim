@@ -1,4 +1,4 @@
-/* Armwrestling Sim v2.1 — Perfiles, protección de 🔒 Alba y ALBUCHIS, pesaje, carga crónica de codo y daño actual en tiempo real, balance D/I y bajas médicas. */
+/* Armwrestling Sim v2.2 — Campamento y evolución de carrera · Perfiles, protección de 🔒 Alba y ALBUCHIS, pesaje, carga crónica de codo y daño actual en tiempo real, balance D/I y bajas médicas. */
 (function (root, factory) {
   if (typeof module === 'object' && module.exports) module.exports = factory(require('./sim.js'));
   else root.ACareer = factory(root.ASim);
@@ -38,6 +38,16 @@
     if (!c.armStats.D) c.armStats.D = { w: 0, l: 0 };
     if (!c.armStats.I) c.armStats.I = { w: 0, l: 0 };
     if (!isFinite(+c.bestStreak)) c.bestStreak = c.streak || 0;
+    // v2.2: campamento entre torneos (ganancias persistentes) y años de carrera
+    if (!c.camp || typeof c.camp !== 'object') c.camp = {};
+    ['wrist', 'fingers', 'side', 'back', 'tendons'].forEach((k) => {
+      if (!isFinite(+c.camp[k]) || +c.camp[k] < 0) c.camp[k] = 0;
+      c.camp[k] = Math.min(0.12, +c.camp[k]);
+    });
+    if (!isFinite(+c.camp.camps)) c.camp.camps = 0;
+    if (!isFinite(+c.camp.rustRelief)) c.camp.rustRelief = 0;
+    if (!Array.isArray(c.campLog)) c.campLog = [];
+    if (!c.careerStartTs || !isFinite(+c.careerStartTs)) c.careerStartTs = ts;
     p.career = c;
     return c;
   }
@@ -230,10 +240,100 @@
     }
   }
 
+
+  // v2.2: Campamento entre torneos. Cada luchador trabaja su punto débil; la ganancia es persistente y con rendimientos decrecientes.
+  const CAMP_FOCUS = {
+    wrist: 'muñeca',
+    fingers: 'dedos',
+    side: 'presión lateral',
+    back: 'presión atrás',
+    tendons: 'tendones'
+  };
+
+  function careerYears(c, now) {
+    const t = now != null ? now : Date.now();
+    const start = Number(c && c.careerStartTs) || t;
+    return Math.max(0, (t - start) / (365.25 * DAY_MS));
+  }
+
+  function tendonAdaptation(c, now) {
+    if (!c) return 0;
+    const years = careerYears(c, now);
+    const camps = c.camp ? (Number(c.camp.camps) || 0) : 0;
+    return Math.round(Math.min(0.09, years * 0.010 + camps * 0.005) * 1000) / 1000;
+  }
+
+  function layoffDays(c, now) {
+    const t = now != null ? now : Date.now();
+    if (!c || !c.lastFightTs) return 0;
+    return Math.max(0, (t - Number(c.lastFightTs)) / DAY_MS);
+  }
+
+  function rustLevel(c, now) {
+    const days = layoffDays(c, now);
+    if (days <= 50) return 0;
+    const raw = Math.min(0.14, (days - 50) / 220);
+    const relief = c && c.camp ? Math.min(1, Number(c.camp.rustRelief) || 0) : 0;
+    return Math.round(raw * (1 - relief * 0.7) * 1000) / 1000;
+  }
+
+  function weakPointOf(profile) {
+    const f = SIM.normalize(profile);
+    const vals = {
+      wrist: (f.pronation + f.cupping) / 2,
+      fingers: (Number(f.grip) || 6) * 12,
+      side: f.sidePressure,
+      back: f.backPressure,
+      tendons: (Number(f.tendon) || 6) * 12
+    };
+    return Object.keys(vals).sort((a, b) => vals[a] - vals[b])[0];
+  }
+
+  // Se ejecuta al crear el torneo siguiente, solo si el anterior ya se cerró y aún no hubo campamento por ese cierre.
+  function runCampBetweenTournaments(profiles, prevTourney, now) {
+    const t = now != null ? now : Date.now();
+    if (!prevTourney || !prevTourney.done) return { changed: [], logs: [] };
+    const tid = String(prevTourney.id || prevTourney.edition || 'cerrado');
+    const changed = [];
+    const logs = [];
+    (profiles || []).forEach((p) => {
+      if (!p) return;
+      const c = ensureCareer(p, t);
+      if (c.camp.fromTourneyId === tid) return;
+      const focus = weakPointOf(p);
+      const cur = Number(c.camp[focus]) || 0;
+      const gain = Math.max(0.003, 0.018 * (1 - cur / 0.12));
+      c.camp[focus] = Math.round(Math.min(0.12, cur + gain) * 1000) / 1000;
+      c.camp.camps = (Number(c.camp.camps) || 0) + 1;
+      c.camp.fromTourneyId = tid;
+      const lay = layoffDays(c, t);
+      if (lay > 50) c.camp.rustRelief = Math.min(1, (Number(c.camp.rustRelief) || 0) + 0.5);
+      else c.camp.rustRelief = Math.max(0, (Number(c.camp.rustRelief) || 0) - 0.25);
+      c.tendonAdapt = tendonAdaptation(c, t);
+      const pct = Math.round(gain * 1000) / 10;
+      const rust = rustLevel(c, t);
+      const entry = {
+        ts: t,
+        name: p.name,
+        focus,
+        gainPct: pct,
+        camps: c.camp.camps,
+        rustPct: Math.round(rust * 1000) / 10,
+        text: '🏋️ Campamento: ' + p.name + ' trabaja su punto débil, ' + CAMP_FOCUS[focus] + ' (+' + pct.toFixed(1) + '%)'
+          + (lay > 50 ? ' · vuelve tras ' + Math.round(lay) + ' días de parón' : '')
+      };
+      c.campLog = [entry].concat(c.campLog || []).slice(0, 20);
+      changed.push(p);
+      logs.push(entry);
+    });
+    return { changed, logs };
+  }
+
   return {
     DAY_MS, normName, isProtectedName, ensureCareer, createProfile,
     currentDamage, currentElbowLoad, syncRealTimeHeal, getArmStats,
     getActiveSuspension, listActiveSuspensions, recordSuspension, clearSuspension, formatDateEs,
-    applyMatchToProfile
+    applyMatchToProfile,
+    CAMP_FOCUS, careerYears, tendonAdaptation, layoffDays, rustLevel, weakPointOf, runCampBetweenTournaments
   };
 });

@@ -72,6 +72,37 @@
         </div>
       ` : '<p class="muted">Este competidor ya no está en la lista activa, pero conserva su historial permanente en el Salón de la Fama.</p>'}
 
+      ${(() => {
+        const c = profile && profile.career ? profile.career : null;
+        if (!c) return '';
+        const camp = c.camp || {};
+        const pct = (k) => ((Number(camp[k]) || 0) * 100).toFixed(1);
+        const years = root.ACareer && root.ACareer.careerYears ? root.ACareer.careerYears(c) : 0;
+        const adapt = root.ACareer && root.ACareer.tendonAdaptation ? root.ACareer.tendonAdaptation(c) : 0;
+        const rust = root.ACareer && root.ACareer.rustLevel ? root.ACareer.rustLevel(c) : 0;
+        const lay = root.ACareer && root.ACareer.layoffDays ? root.ACareer.layoffDays(c) : 0;
+        const logs = Array.isArray(c.campLog) ? c.campLog.slice(0, 5) : [];
+        const nf = fNorm || {};
+        return `<div class="prof-section prof-camp" id="prof-camp">
+          <h4>🏋️ Campamento y evolución de carrera</h4>
+          <div class="prof-grid">
+            <div class="stat-pill"><span>Muñeca</span><b>+${pct('wrist')}%</b></div>
+            <div class="stat-pill"><span>Dedos</span><b>+${pct('fingers')}%</b></div>
+            <div class="stat-pill"><span>Presión lateral</span><b>+${pct('side')}%</b></div>
+            <div class="stat-pill"><span>Presión atrás</span><b>+${pct('back')}%</b></div>
+            <div class="stat-pill"><span>Tendones</span><b>+${pct('tendons')}%</b></div>
+            <div class="stat-pill"><span>Campamentos</span><b>${camp.camps || 0}</b></div>
+            <div class="stat-pill"><span>Años de carrera</span><b>${years.toFixed(1)}</b></div>
+            <div class="stat-pill"><span>Adaptación tendinosa</span><b>+${(adapt * 100).toFixed(1)}%</b></div>
+            <div class="stat-pill"><span>Óxido por parón</span><b>${(rust * 100).toFixed(1)}% ${lay > 50 ? '(' + Math.round(lay) + ' días)' : ''}</b></div>
+            <div class="stat-pill"><span>⚡ Reacción</span><b>${nf.reactionMs != null ? nf.reactionMs + ' ms' : '—'}</b></div>
+            <div class="stat-pill"><span>✊ Agarrador</span><b>${nf.pegGrip != null ? nf.pegGrip : '—'}</b></div>
+            <div class="stat-pill"><span>🧠 Ritmo</span><b>${esc(nf.paceLabel || '—')}</b></div>
+          </div>
+          ${logs.length ? '<ul class="recent-list">' + logs.map((e) => '<li>' + esc(e.text) + '</li>').join('') + '</ul>' : '<p class="muted">Sin campamentos todavía.</p>'}
+        </div>`;
+      })()}
+
       <div class="prof-section">
         <h4>📈 Evolución ELO (Libra por Libra)</h4>
         ${root.AElo ? root.AElo.renderChartSVG(eloEntry) : ''}
